@@ -173,6 +173,8 @@ net.core.netdev_max_backlog = 250000
 # ------------------------------
 # TCP 连接管理
 # ------------------------------
+net.mptcp.enabled=0
+net.ipv4.tcp_migrate_req=0
 net.ipv4.tcp_max_syn_backlog = 65535
 net.ipv4.tcp_max_tw_buckets = 500000
 net.ipv4.tcp_fin_timeout = 5
