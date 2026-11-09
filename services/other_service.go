@@ -200,7 +200,9 @@ func (s *service) PostServerDomain(hosts models.ServerHost) error {
 	if strings.Contains(hosts.OriginDomain, "=") {
 		d := strings.Split(hosts.OriginDomain, "=")
 		hosts.OriginDomain = d[0]
-		originDomain = d[1]
+		if "cloudflare" == supplier.Supplier {
+			originDomain = d[1]
+		}
 	}
 	if strings.Contains(hosts.OriginDomain, ":") {
 		h, portStr, err := net.SplitHostPort(hosts.OriginDomain)
