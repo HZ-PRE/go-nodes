@@ -196,16 +196,26 @@ func (s *service) PostServerDomain(hosts models.ServerHost) error {
 		return fmt.Errorf("获取根域名失败")
 	}
 	originPort := 443
-	originDomain := hosts.OriginDomain
+	originDomain := ""
+	if strings.Contains(hosts.OriginDomain, "=") {
+		d := strings.Split(hosts.OriginDomain, "=")
+		hosts.OriginDomain = d[0]
+		originDomain = d[1]
+	}
 	if strings.Contains(hosts.OriginDomain, ":") {
 		h, portStr, err := net.SplitHostPort(hosts.OriginDomain)
 		if err == nil {
-			originDomain = h
+			if originDomain == "" {
+				originDomain = h
+			}
 			originPort, err = strconv.Atoi(portStr)
 			if err != nil {
 				return fmt.Errorf("获取源站端口失败: %w", err)
 			}
 		}
+	}
+	if originDomain == "" {
+		originDomain = hosts.OriginDomain
 	}
 	now := time.Now()
 	dns := utils.DNSRecord{
