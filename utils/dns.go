@@ -7,28 +7,30 @@ import (
 )
 
 type DNSRecord struct {
-	T            string
-	Tc           string
-	ParentKey    string
-	ParentSecret string
-	Key          string
-	Secret       string
-	RootDomain   string
-	SubDomain    string
-	Domain       string
-	OriginDomain string
-	Content      string
-	RecordType   string
-	RR           string
-	TTL          int64
-	Proxied      bool
-	Scope        int
-	Port         int32
-	IsDomain     bool
-	ParentEmail  string
-	NowTime      time.Time
-	ProjectID    string
-	Region       string
+	T               string
+	Tc              string
+	ParentKey       string
+	ParentSecret    string
+	Key             string
+	Secret          string
+	RootDomain      string
+	SubDomain       string
+	Domain          string
+	OriginDomain    string
+	Content         string
+	RecordType      string
+	RR              string
+	TTL             int64
+	Proxied         bool
+	Scope           int
+	Port            int32
+	IsDomain        bool
+	ParentEmail     string
+	NowTime         time.Time
+	ProjectID       string
+	Region          string
+	ParentProjectID string
+	ParentRegion    string
 }
 
 func WaitTXT(fqdn, value string, timeout time.Duration) error {
@@ -59,9 +61,13 @@ func DnsUpsertRecord(d DNSRecord) (bool, error) {
 		}
 		return UpsertHuaweiDNSRecord(d.ParentKey, d.ParentSecret, d.RootDomain, rr, d.RecordType, d.Content, int32(d.TTL))
 	case "ucloud":
-		return UpsertUCloudDNSRecord(d.ParentKey, d.ParentSecret, d.RootDomain, d.RR, d.RecordType, d.Content, d.ProjectID, d.Region, d.TTL)
+		rr := d.RR
+		if rr == "" {
+			rr = d.SubDomain
+		}
+		return UpsertUCloudDNSRecord(d.ParentKey, d.ParentSecret, d.RootDomain, rr, d.RecordType, d.Content, d.ParentProjectID, d.ParentRegion, d.TTL)
 	case "tencent":
 		return UpsertTencentDNSRecord(d.ParentKey, d.ParentSecret, d.RootDomain, d.RR, d.RecordType, d.Content, uint64(d.TTL))
 	}
-	return true, nil
+	return false, fmt.Errorf("unsupported DNS provider: %s", d.T)
 }

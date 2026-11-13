@@ -3,6 +3,8 @@ package utils
 import (
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -17,15 +19,79 @@ import (
 
 const ucloudAPI = "https://api.ucloud.cn"
 
-const (
-	actionGetCDNVerifyTXT = "GetUcdnDomainVerifyInfo" // 如果报 Action 不存在，按你账号文档改这里
-	actionVerifyCDNOwner  = "VerifyUcdnDomainOwner"   // 如果报 Action 不存在，按你账号文档改这里
-	actionUpdateCDN       = "UpdateUcdnDomainConfig"  // 如果报 Action 不存在，按你账号文档改这里
-)
-
 type uResp map[string]any
 
 var ucloudHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+type ucloudProject struct {
+	ID        string
+	IsDefault bool
+}
+
+func getUCloudProjects(publicKey, privateKey string) ([]ucloudProject, error) {
+	resp, err := uCall(publicKey, privateKey, "", "", map[string]string{"Action": "GetProjectList"})
+	if err != nil {
+		return nil, fmt.Errorf("UCloud 自动获取项目失败，请检查 GetProjectList 权限或手动填写 project_id: %w", err)
+	}
+	items, ok := resp["ProjectSet"].([]any)
+	if !ok || len(items) == 0 {
+		return nil, fmt.Errorf("UCloud 未返回可用项目，请手动填写 project_id")
+	}
+	if count, present := resp["ProjectCount"]; present {
+		n, valid := ucloudRetCode(count)
+		if !valid || n != len(items) {
+			return nil, fmt.Errorf("UCloud 项目列表不完整，请手动填写 project_id")
+		}
+	}
+	projects := make([]ucloudProject, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		id, valid := m["ProjectId"].(string)
+		id = strings.TrimSpace(id)
+		if !ok || !valid || id == "" || seen[id] {
+			return nil, fmt.Errorf("UCloud 项目列表包含无效或重复的 ProjectId，请手动填写 project_id")
+		}
+		isDefault := false
+		if value, present := m["IsDefault"]; present {
+			isDefault, valid = value.(bool)
+			if !valid {
+				return nil, fmt.Errorf("UCloud 项目 %s 的 IsDefault 无效，请手动填写 project_id", id)
+			}
+		}
+		seen[id] = true
+		projects = append(projects, ucloudProject{ID: id, IsDefault: isDefault})
+	}
+	return projects, nil
+}
+
+// Public DNS and ACME use the configured, sole, or uniquely marked default
+// project. Never choose the first entry from an ambiguous project list.
+func resolveUCloudProjectID(publicKey, privateKey, projectID string) (string, error) {
+	if id := strings.TrimSpace(projectID); id != "" {
+		return id, nil
+	}
+	projects, err := getUCloudProjects(publicKey, privateKey)
+	if err != nil {
+		return "", err
+	}
+	if len(projects) == 1 {
+		return projects[0].ID, nil
+	}
+	var defaultID string
+	for _, project := range projects {
+		if project.IsDefault {
+			if defaultID != "" {
+				return "", fmt.Errorf("UCloud 返回多个默认项目，请手动填写 project_id")
+			}
+			defaultID = project.ID
+		}
+	}
+	if defaultID == "" {
+		return "", fmt.Errorf("UCloud 存在多个项目且没有默认项目，请手动填写 project_id")
+	}
+	return defaultID, nil
+}
 
 func uSign(params map[string]string, privateKey string) string {
 	keys := make([]string, 0, len(params))
@@ -48,6 +114,9 @@ func uSign(params map[string]string, privateKey string) string {
 }
 
 func uCall(publicKey, privateKey, projectID, region string, params map[string]string) (uResp, error) {
+	if strings.TrimSpace(publicKey) == "" || strings.TrimSpace(privateKey) == "" {
+		return nil, fmt.Errorf("UCloud public/private key must not be empty")
+	}
 	p := make(map[string]string, len(params)+4)
 	for k, v := range params {
 		p[k] = v
@@ -98,7 +167,11 @@ func uCall(publicKey, privateKey, projectID, region string, params map[string]st
 		return nil, fmt.Errorf("ucloud response parse failed: action=%s: %w", p["Action"], err)
 	}
 
-	if ret, ok := ucloudRetCode(out["RetCode"]); ok && ret != 0 {
+	ret, ok := ucloudRetCode(out["RetCode"])
+	if !ok {
+		return out, fmt.Errorf("ucloud response missing valid RetCode: action=%s", p["Action"])
+	}
+	if ret != 0 {
 		return out, fmt.Errorf("ucloud api failed: action=%s ret=%v msg=%v",
 			p["Action"], out["RetCode"], out["Message"])
 	}
@@ -112,87 +185,19 @@ func ucloudRetCode(v any) (int, bool) {
 		return 0, false
 	case json.Number:
 		i, err := strconv.Atoi(ret.String())
-		if err == nil {
-			return i, true
-		}
-		f, err := strconv.ParseFloat(ret.String(), 64)
-		return int(f), err == nil
+		return i, err == nil
 	case float64:
-		return int(ret), true
+		return int(ret), ret == float64(int(ret))
 	case string:
 		if ret == "" {
 			return 0, false
 		}
 		i, err := strconv.Atoi(ret)
-		if err == nil {
-			return i, true
-		}
-		f, err := strconv.ParseFloat(ret, 64)
-		return int(f), err == nil
+		return i, err == nil
 	default:
 		return 0, false
 	}
 }
-func getUCloudProjectID(publicKey, privateKey string) (string, error) {
-	resp, err := uCall(publicKey, privateKey, "", "", map[string]string{
-		"Action": "GetProjectList",
-	})
-	if err != nil {
-		return "", err
-	}
-
-	for _, key := range []string{"ProjectSet", "Projects", "ProjectList", "DataSet", "Infos"} {
-		arr, ok := resp[key].([]any)
-		if !ok || len(arr) == 0 {
-			continue
-		}
-		for _, item := range arr {
-			m, _ := item.(map[string]any)
-			if isDefault, _ := m["IsDefault"].(bool); isDefault {
-				if projectID := strAny(m["ProjectId"]); projectID != "" {
-					return projectID, nil
-				}
-			}
-		}
-		for _, item := range arr {
-			m, _ := item.(map[string]any)
-			if projectID := strAny(m["ProjectId"]); projectID != "" {
-				return projectID, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("ucloud project id not found")
-}
-func getUCloudCDNVerifyTXT(dns DNSRecord) (rr, value string, err error) {
-	resp, err := uCall(dns.Key, dns.Secret, dns.ProjectID, dns.Region, map[string]string{
-		"Action": actionGetCDNVerifyTXT,
-		"Domain": dns.Domain,
-	})
-	if err != nil {
-		return "", "", err
-	}
-
-	rr = strAny(resp["DnsVerifyName"])
-	if rr == "" {
-		rr = strAny(resp["VerifyKey"])
-	}
-	if rr == "" {
-		rr = "cdn-verification"
-	}
-
-	value = strAny(resp["VerifyContent"])
-	if value == "" {
-		value = strAny(resp["VerifyCode"])
-	}
-	if value == "" {
-		return "", "", fmt.Errorf("UCloud CDN verify content empty: %#v", resp)
-	}
-
-	rr = strings.TrimSuffix(rr, "."+dns.RootDomain)
-	rr = strings.TrimSuffix(rr, ".")
-	return rr, value, nil
-}
-
 func normalizeUCloudDomain(domain string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 }
@@ -225,6 +230,9 @@ func ucloudRRForDomain(rootDomain, domain, rr string) string {
 	return normalizeUCloudRR(rootDomain, domain)
 }
 
+// UpsertUCloudDNSRecord manages public UDNR records, not private UDNS zones.
+// UDNR exposes add/delete rather than update, so a failed replacement restores
+// the old record. Ambiguous record sets are left for the caller to resolve.
 func UpsertUCloudDNSRecord(publicKey, privateKey, rootDomain, rr, recordType, value, projectID, region string, ttl int64) (bool, error) {
 	if ttl <= 0 {
 		ttl = 600
@@ -233,136 +241,82 @@ func UpsertUCloudDNSRecord(publicKey, privateKey, rootDomain, rr, recordType, va
 	rr = normalizeUCloudRR(rootDomain, rr)
 	recordType = strings.ToUpper(strings.TrimSpace(recordType))
 	value = strings.TrimSpace(value)
-	if rootDomain == "" {
-		return true, fmt.Errorf("UCloud DNS root domain is empty")
+	if rootDomain == "" || recordType == "" || value == "" {
+		return false, fmt.Errorf("UCloud DNS root domain, record type and value must not be empty")
 	}
-	if recordType == "" {
-		return true, fmt.Errorf("UCloud DNS record type is empty")
-	}
-	if value == "" {
-		return true, fmt.Errorf("UCloud DNS record value is empty: %s %s", rr, recordType)
-	}
-
-	zoneID, err := getUCloudDNSZoneID(publicKey, privateKey, rootDomain, projectID, region)
+	projectID, err := resolveUCloudProjectID(publicKey, privateKey, projectID)
 	if err != nil {
-		return true, err
+		return false, err
 	}
-
-	old, err := findUCloudDNSRecord(publicKey, privateKey, zoneID, rr, recordType, projectID, region)
+	name := rootDomain
+	if rr != "@" {
+		name = strings.ToLower(rr) + "." + rootDomain
+	}
+	call := func(params map[string]string) (uResp, error) {
+		return uCall(publicKey, privateKey, projectID, region, params)
+	}
+	resp, err := call(map[string]string{"Action": "UdnrDomainDNSQuery", "Dn": rootDomain})
 	if err != nil {
-		return true, err
+		return false, err
 	}
-
-	recordValue := value + "|1|1"
-
-	if old.ID == "" {
-		_, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
-			"Action":    "CreateUDNSRecord",
-			"DNSZoneId": zoneID,
-			"Name":      rr,
-			"Type":      recordType,
-			"Value":     recordValue,
-			"ValueType": "Normal",
-			"TTL":       fmt.Sprint(ttl),
-		})
-		return true, err
+	records, ok := resp["Data"].([]any)
+	if !ok {
+		return false, fmt.Errorf("UCloud DNS query returned invalid Data for %s", rootDomain)
 	}
-
-	if old.Value == value {
-		return false, nil
-	}
-
-	_, err = uCall(publicKey, privateKey, projectID, region, map[string]string{
-		"Action":      "UpdateUDNSRecord",
-		"DNSZoneId":   zoneID,
-		"DNSRecordId": old.ID,
-		"Name":        rr,
-		"Type":        recordType,
-		"Value":       recordValue,
-		"ValueType":   "Normal",
-		"TTL":         fmt.Sprint(ttl),
-	})
-	return true, err
-}
-
-type uDNSRecord struct {
-	ID    string
-	Value string
-}
-
-func getUCloudDNSZoneID(publicKey, privateKey, rootDomain, projectID, region string) (string, error) {
-	rootDomain = normalizeUCloudDomain(rootDomain)
-	resp, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
-		"Action": "DescribeUDNSZone",
-	})
-	if err != nil {
-		return "", err
-	}
-
-	for _, key := range []string{"DataSet", "ZoneList"} {
-		if arr, ok := resp[key].([]any); ok {
-			for _, item := range arr {
-				m, _ := item.(map[string]any)
-				name := normalizeUCloudDomain(strAny(m["Name"]))
-				if strings.EqualFold(name, rootDomain) {
-					id := strAny(m["DNSZoneId"])
-					if id == "" {
-						id = strAny(m["ZoneId"])
-					}
-					if id != "" {
-						return id, nil
-					}
-				}
-			}
+	var matches []map[string]any
+	for _, item := range records {
+		record, ok := item.(map[string]any)
+		if !ok {
+			return false, fmt.Errorf("UCloud DNS query returned invalid record for %s", rootDomain)
 		}
+		if !strings.EqualFold(normalizeUCloudRR(rootDomain, strAny(record["RecordName"])), rr) || !strings.EqualFold(strAny(record["DnsType"]), recordType) {
+			continue
+		}
+		if strAny(record["Content"]) == value && strAny(record["TTL"]) == strconv.FormatInt(ttl, 10) {
+			return false, nil
+		}
+		matches = append(matches, record)
 	}
-
-	return "", fmt.Errorf("UCloud DNS zone not found: %s", rootDomain)
-}
-
-func findUCloudDNSRecord(publicKey, privateKey, zoneID, rr, recordType, projectID, region string) (uDNSRecord, error) {
-	rr = normalizeUCloudRR("", rr)
-	recordType = strings.ToUpper(strings.TrimSpace(recordType))
-	resp, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
-		"Action":    "DescribeUDNSRecord",
-		"DNSZoneId": zoneID,
+	if len(matches) > 1 {
+		return false, fmt.Errorf("UCloud DNS has multiple %s records for %s; refusing ambiguous replacement", recordType, name)
+	}
+	params := map[string]string{
+		"Action": "UdnrDomainDNSAdd", "Dn": rootDomain, "RecordName": name,
+		"DnsType": recordType, "Content": value, "TTL": strconv.FormatInt(ttl, 10),
+	}
+	if len(matches) == 0 {
+		_, err = call(params)
+		return err == nil, err
+	}
+	old := matches[0]
+	_, err = call(map[string]string{
+		"Action": "UdnrDeleteDnsRecord", "Dn": rootDomain, "RecordName": name,
+		"DnsType": recordType, "Content": strAny(old["Content"]),
 	})
 	if err != nil {
-		return uDNSRecord{}, err
+		return false, err
 	}
-
-	for _, key := range []string{"DataSet", "RecordList"} {
-		if arr, ok := resp[key].([]any); ok {
-			for _, item := range arr {
-				m, _ := item.(map[string]any)
-				if strAny(m["Name"]) == rr && strings.EqualFold(strAny(m["Type"]), recordType) {
-					val := strAny(m["Value"])
-					val = strings.Split(val, "|")[0]
-					return uDNSRecord{
-						ID:    firstNonEmpty(strAny(m["DNSRecordId"]), strAny(m["RecordId"])),
-						Value: val,
-					}, nil
-				}
-			}
-		}
+	if priority := strAny(old["Prio"]); priority != "" {
+		params["Prio"] = priority
 	}
-
-	return uDNSRecord{}, nil
-}
-
-func verifyUCloudCDNOwner(publicKey, privateKey, domain, projectID, region string) error {
-	_, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
-		"Action":     actionVerifyCDNOwner,
-		"Domain":     domain,
-		"VerifyType": "dns",
-	})
-	return err
+	if _, err = call(params); err == nil {
+		return true, nil
+	}
+	params["Content"] = strAny(old["Content"])
+	params["TTL"] = strAny(old["TTL"])
+	if _, restoreErr := call(params); restoreErr != nil {
+		return true, fmt.Errorf("UCloud DNS replacement failed: %w; restoring old record also failed: %v", err, restoreErr)
+	}
+	return false, fmt.Errorf("UCloud DNS replacement failed (old record restored): %w", err)
 }
 
 type uCDNDomain struct {
-	ID     string
-	CNAME  string
-	Exists bool
+	ID        string
+	CNAME     string
+	AreaCode  string
+	Status    string
+	Exists    bool
+	ProjectID string
 }
 
 func getUCloudCDNDomain(publicKey, privateKey, domain, projectID, region string) (uCDNDomain, error) {
@@ -370,267 +324,158 @@ func getUCloudCDNDomain(publicKey, privateKey, domain, projectID, region string)
 	if domain == "" {
 		return uCDNDomain{}, fmt.Errorf("UCloud CDN domain is empty")
 	}
-
-	queries := []map[string]string{
-		{
-			"Action":   "GetUcdnDomainInfoList",
-			"PageSize": "100",
-		},
-		{
-			"Action":   "GetUcdnDomainInfoList",
-			"PageSize": "100",
-			"IsDcdn":   "true",
-		},
-		{
-			"Action": "GetUcdnDomainConfig",
-			"Limit":  "100",
-		},
-		{
-			"Action": "GetUcdnDomainConfig",
-			"Limit":  "100",
-			"IsDcdn": "true",
-		},
-		{
-			"Action":   "GetUcdnDomainConfig",
-			"Domain.0": domain,
-			"Limit":    "100",
-		},
+	if projectID = strings.TrimSpace(projectID); projectID != "" {
+		return getUCloudCDNDomainInProject(publicKey, privateKey, domain, projectID, region)
 	}
-
-	var lastErr error
-	anySuccess := false
-	for _, params := range queries {
-		resp, err := uCall(publicKey, privateKey, projectID, region, params)
+	projects, err := getUCloudProjects(publicKey, privateKey)
+	if err != nil {
+		return uCDNDomain{}, err
+	}
+	var found uCDNDomain
+	for _, project := range projects {
+		d, err := getUCloudCDNDomainInProject(publicKey, privateKey, domain, project.ID, region)
 		if err != nil {
-			lastErr = err
-			continue
+			return uCDNDomain{}, fmt.Errorf("UCloud 查询项目 %s 的 CDN 域名失败，请检查权限或手动填写 project_id: %w", project.ID, err)
 		}
-		anySuccess = true
-		if d, ok := findUCloudCDNDomainInResp(resp, domain); ok {
-			return d, nil
+		if d.Exists {
+			if found.Exists {
+				return uCDNDomain{}, fmt.Errorf("UCloud CDN 域名 %s 在多个项目中匹配，请手动填写 project_id", domain)
+			}
+			found = d
 		}
 	}
+	return found, nil
+}
 
-	if !anySuccess && lastErr != nil {
-		return uCDNDomain{}, lastErr
+func getUCloudCDNDomainInProject(publicKey, privateKey, domain, projectID, region string) (uCDNDomain, error) {
+	// Filter by the exact domain so accounts with more than 100 domains work.
+	// Query both standard CDN and dynamic CDN without hiding API errors.
+	for _, dynamic := range []string{"false", "true"} {
+		resp, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
+			"Action": "GetUcdnDomainConfig", "Domain.0": domain, "IsDcdn": dynamic,
+		})
+		if err != nil {
+			return uCDNDomain{}, err
+		}
+		list, ok := resp["DomainList"].([]any)
+		if !ok {
+			return uCDNDomain{}, fmt.Errorf("UCloud CDN query returned invalid DomainList")
+		}
+		for _, item := range list {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return uCDNDomain{}, fmt.Errorf("UCloud CDN query returned invalid domain")
+			}
+			if normalizeUCloudDomain(strAny(m["Domain"])) == domain {
+				return uCDNDomain{
+					ID: strAny(m["DomainId"]), CNAME: strAny(m["Cname"]),
+					AreaCode: strAny(m["AreaCode"]), Exists: true,
+					Status:    strAny(m["Status"]),
+					ProjectID: projectID,
+				}, nil
+			}
+		}
 	}
 	return uCDNDomain{}, nil
 }
 
-func findUCloudCDNDomainInResp(resp uResp, domain string) (uCDNDomain, bool) {
-	for _, listKey := range []string{"DomainInfoList", "DomainConfigList", "DomainList", "DataSet", "Data"} {
-		arr, ok := resp[listKey].([]any)
-		if !ok {
-			continue
-		}
-		if d, ok := findUCloudCDNDomainInList(arr, domain); ok {
-			return d, true
-		}
-	}
-
-	for _, v := range resp {
-		arr, ok := v.([]any)
-		if !ok {
-			continue
-		}
-		if d, ok := findUCloudCDNDomainInList(arr, domain); ok {
-			return d, true
-		}
-	}
-	return uCDNDomain{}, false
-}
-
-func findUCloudCDNDomainInList(arr []any, domain string) (uCDNDomain, bool) {
-	for _, item := range arr {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		if d, ok := extractUCloudCDNDomain(m, domain); ok {
-			return d, true
-		}
-	}
-	return uCDNDomain{}, false
-}
-
-func extractUCloudCDNDomain(m map[string]any, domain string) (uCDNDomain, bool) {
-	name := firstNonEmpty(
-		strAny(m["Domain"]),
-		strAny(m["DomainName"]),
-		strAny(m["CdnDomain"]),
-		strAny(m["CdnDomainName"]),
-	)
-	if !strings.EqualFold(normalizeUCloudDomain(name), domain) {
-		return uCDNDomain{}, false
-	}
-
-	return uCDNDomain{
-		Exists: true,
-		ID: firstNonEmpty(
-			strAny(m["DomainId"]),
-			strAny(m["DomainID"]),
-			strAny(m["Id"]),
-			strAny(m["ID"]),
-		),
-		CNAME: firstNonEmpty(
-			strAny(m["Cname"]),
-			strAny(m["CNAME"]),
-			strAny(m["CName"]),
-			strAny(m["DomainCname"]),
-			strAny(m["DomainCNAME"]),
-		),
-	}, true
-}
-func createUCloudCDNDomain(publicKey, privateKey, domain, originDomain, projectID, originKey string, scope, originPort int) error {
-
-	params := map[string]string{
-		"Domain":         domain,
-		"CdnType":        "web",
-		"AreaCode":       ucloudAreaCode(scope),
-		originKey:        originDomain,
-		"OriginHost":     originDomain,
-		"OriginPort":     fmt.Sprint(originPort),
-		"OriginProtocol": "https",
-	}
-
-	for _, action := range []string{"CreateUcdnDomain", "AddUcdnDomain"} {
-		p := map[string]string{"Action": action}
-		for k, v := range params {
-			p[k] = v
-		}
-
-		_, err := uCall(publicKey, privateKey, projectID, "", p)
-		if err == nil {
-			return nil
-		}
-
-		if strings.Contains(err.Error(), "Action") && strings.Contains(err.Error(), "not found") {
-			continue
-		}
-
-		if strings.Contains(err.Error(), "Service unavailable") {
-			continue
-		}
-
-		return err
-	}
-
-	return fmt.Errorf("UCloud CDN 创建接口不可用，请确认账号已开通 UCDN，或先在控制台手动添加域名")
-}
-func upsertUCloudCDNDomain(publicKey, privateKey, domain, originDomain, projectID, region string, scope, prot int, isDomain bool) (string, error) {
-	domain = normalizeUCloudDomain(domain)
-	originDomain = strings.TrimSpace(originDomain)
-	if domain == "" {
-		return "", fmt.Errorf("UCloud CDN domain is empty")
-	}
-	if originDomain == "" {
-		return "", fmt.Errorf("UCloud CDN origin is empty: %s", domain)
-	}
-
-	d, err := getUCloudCDNDomain(publicKey, privateKey, domain, projectID, region)
-	if err != nil {
-		return "", err
-	}
-
-	originPort := prot
-	if originPort <= 0 {
-		originPort = 80
-	}
-
-	originKey := "OriginIpList.0"
-	if isDomain {
-		originKey = "OriginDomain.0"
-	}
-	if d.Exists {
-		if d.ID == "" {
-			return "", fmt.Errorf("UCloud CDN domain id empty: %s", domain)
-		}
-		_, err := uCall(publicKey, privateKey, projectID, region, map[string]string{
-			"Action":         actionUpdateCDN,
-			"DomainId":       d.ID,
-			originKey:        originDomain,
-			"OriginHost":     originDomain,
-			"OriginPort":     fmt.Sprint(originPort),
-			"OriginProtocol": "https",
-		})
-		if err != nil {
-			return "", err
-		}
-
-		if d.CNAME != "" {
-			return d.CNAME, nil
-		}
-
-		d, _ = getUCloudCDNDomain(publicKey, privateKey, domain, projectID, region)
-		return d.CNAME, nil
-	}
-	err = createUCloudCDNDomain(publicKey, privateKey, domain, originDomain, projectID, originKey, scope, originPort)
-	if err != nil {
-		return "", err
-	}
-
-	time.Sleep(10 * time.Second)
-
-	d, err = getUCloudCDNDomain(publicKey, privateKey, domain, projectID, region)
-	if err != nil {
-		return "", err
-	}
-	if d.CNAME == "" {
-		return "", fmt.Errorf("UCloud CDN CNAME empty: %s", domain)
-	}
-	return d.CNAME, nil
-}
-
 func UploadUCloudCDNCert(dns DNSRecord, certName, certPEM, keyPEM string) error {
 	dns.Domain = normalizeUCloudDomain(dns.Domain)
-	if dns.Domain == "" {
-		return fmt.Errorf("UCloud CDN cert domain is empty")
+	certPEM = normalizeUCloudPEM(certPEM)
+	keyPEM = normalizeUCloudPEM(keyPEM)
+	pair, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		return fmt.Errorf("UCloud invalid certificate/key: %w", err)
 	}
-
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return fmt.Errorf("UCloud invalid certificate: %w", err)
+	}
+	if err := leaf.VerifyHostname(dns.Domain); err != nil {
+		return fmt.Errorf("UCloud certificate does not cover %s: %w", dns.Domain, err)
+	}
+	domain, err := getUCloudCDNDomain(dns.Key, dns.Secret, dns.Domain, dns.ProjectID, dns.Region)
+	if err != nil {
+		return err
+	}
+	if !domain.Exists || domain.ID == "" {
+		return fmt.Errorf("UCloud CDN domain %s not found; configure it in the UCloud console first", dns.Domain)
+	}
+	if err := requireUCloudCDNEnabled(dns.Domain, domain.Status); err != nil {
+		return err
+	}
+	// Upload and binding must stay in the project where the domain was found.
+	dns.ProjectID = domain.ProjectID
+	area := domain.AreaCode
+	if area == "" {
+		area = ucloudAreaCode(dns.Scope)
+	}
+	if area != "cn" && area != "abroad" && area != "all" {
+		return fmt.Errorf("UCloud CDN unsupported area: %s", area)
+	}
 	userCert, caCert := splitUCloudCertChain(certPEM)
 	uploadName := ucloudCertUploadName(certName, certPEM)
 	params := map[string]string{
-		"Action":     "AddCertificate",
-		"CertName":   uploadName,
-		"UserCert":   userCert,
-		"PrivateKey": keyPEM,
-		"CertType":   "ucdn",
+		"Action": "AddCertificate", "CertName": uploadName,
+		"UserCert": userCert, "PrivateKey": keyPEM,
 	}
 	if caCert != "" {
 		params["CaCert"] = caCert
 	}
-
-	resp, err := uCall(dns.Key, dns.Secret, dns.ProjectID, dns.Region, params)
-	if err != nil {
+	if _, err := uCall(dns.Key, dns.Secret, dns.ProjectID, dns.Region, params); err != nil {
 		return err
 	}
-
-	certID := firstNonEmpty(strAny(resp["CertId"]), strAny(resp["CertID"]), strAny(resp["CertificateId"]), strAny(resp["CertificateID"]))
-	if certID == "" {
-		var lastErr error
-		for i := 0; i < 5; i++ {
-			certID, lastErr = findUCloudCertID(dns.Key, dns.Secret, uploadName, dns.Domain, dns.ProjectID, dns.Region)
-			if certID != "" {
-				break
-			}
-			time.Sleep(2 * time.Second)
+	// AddCertificate does not return a certificate ID. UCDN accepts CertName;
+	// CertId is optional in UpdateUcdnDomainHttpsConfigV2.
+	params = map[string]string{
+		"Action": "UpdateUcdnDomainHttpsConfigV2", "DomainId": domain.ID,
+		"CertName": uploadName, "CertType": "ucdn",
+	}
+	if area == "cn" || area == "all" {
+		params["HttpsStatusCn"] = "enable"
+	}
+	if area == "abroad" || area == "all" {
+		params["HttpsStatusAbroad"] = "enable"
+	}
+	if resp, err := uCall(dns.Key, dns.Secret, dns.ProjectID, dns.Region, params); err != nil {
+		// The domain can change state between the preflight check and binding.
+		// Do not retry uploads or silently enable a stopped domain.
+		if code, _ := ucloudRetCode(resp["RetCode"]); code == 44006 {
+			return fmt.Errorf("UCloud 证书 %s 已上传，但域名 %s 当前状态不允许绑定 HTTPS；请在控制台确认加速状态为 enable（加速中）后重试，或直接绑定已上传的证书: %w", uploadName, dns.Domain, err)
 		}
-		if certID == "" {
-			return fmt.Errorf("UCloud cert id not found after upload: cert=%s err=%v", uploadName, lastErr)
-		}
+		return fmt.Errorf("UCloud certificate %s uploaded but HTTPS binding failed: %w", uploadName, err)
 	}
-
-	d, err := getUCloudCDNDomain(dns.Key, dns.Secret, dns.Domain, dns.ProjectID, dns.Region)
-	if err != nil {
-		return err
-	}
-	if d.ID == "" {
-		return fmt.Errorf("UCloud CDN domain not found: %s", dns.Domain)
-	}
-
-	return updateUCloudCDNHTTPS(dns, d.ID, certID, uploadName)
+	return nil
 }
 
+func requireUCloudCDNEnabled(domain, status string) error {
+	var hint string
+	switch status {
+	case "enable":
+		return nil
+	case "check":
+		hint = "域名审核中，请等待审核通过并开启加速"
+	case "checkSuccess":
+		hint = "域名审核已通过，请在控制台开启加速"
+	case "checkFail":
+		hint = "域名审核失败，请在控制台查看原因并处理"
+	case "deploying", "enableing":
+		hint = "域名正在部署或开启加速，请等待完成"
+	case "disable", "disableing":
+		hint = "域名已停止或正在停止加速，请在控制台确认后开启加速"
+	case "delete", "deleteing":
+		hint = "域名已删除或正在删除，请在控制台确认域名配置"
+	case "":
+		hint = "接口未返回域名状态，请在控制台确认加速状态"
+	default:
+		hint = "请在控制台检查域名状态"
+	}
+	return fmt.Errorf("UCloud CDN 域名 %s 状态为 %q，暂未上传证书：%s；状态达到 enable（加速中）后再重试 HTTPS 绑定", domain, status, hint)
+}
+
+func normalizeUCloudPEM(value string) string {
+	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(value, "\\n", "\n"), "\r\n", "\n"))
+}
 func splitUCloudCertChain(fullchain string) (userCert, caCert string) {
 	fullchain = strings.ReplaceAll(fullchain, "\\n", "\n")
 	fullchain = strings.ReplaceAll(fullchain, "\r\n", "\n")
@@ -694,182 +539,31 @@ func sanitizeUCloudName(name string) string {
 	return strings.Trim(b.String(), "-_")
 }
 
-func findUCloudCertID(publicKey, privateKey, certName, domain, projectID, region string) (string, error) {
-	if domain != "" {
-		if id, err := findUCloudCertIDFromList(publicKey, privateKey, certName, domain, projectID, region); err == nil && id != "" {
-			return id, nil
-		}
-	}
-	return findUCloudCertIDFromList(publicKey, privateKey, certName, "", projectID, region)
-}
-
-func findUCloudCertIDFromList(publicKey, privateKey, certName, domain, projectID, region string) (string, error) {
-	params := map[string]string{
-		"Action": "GetCertificateBaseInfoList",
-	}
-	if domain != "" {
-		params["Domain"] = domain
-	}
-
-	resp, err := uCall(publicKey, privateKey, projectID, region, params)
-	if err != nil {
-		return "", err
-	}
-	return extractUCloudCertID(resp, certName)
-}
-
-func extractUCloudCertID(resp uResp, certName string) (string, error) {
-	var bestID string
-	var bestNum float64
-
-	for _, listKey := range []string{"CertList", "Certs", "CertificateList", "Data", "DataSet"} {
-		arr, ok := resp[listKey].([]any)
-		if !ok {
-			continue
-		}
-		id, num := findUCloudCertIDInList(arr, certName)
-		if num > bestNum || (bestID == "" && id != "") {
-			bestID = id
-			bestNum = num
-		}
-	}
-
-	for _, v := range resp {
-		arr, ok := v.([]any)
-		if !ok {
-			continue
-		}
-		id, num := findUCloudCertIDInList(arr, certName)
-		if num > bestNum || (bestID == "" && id != "") {
-			bestID = id
-			bestNum = num
-		}
-	}
-
-	if bestID == "" {
-		return "", fmt.Errorf("UCloud cert not found: %s", certName)
-	}
-	return bestID, nil
-}
-
-func findUCloudCertIDInList(arr []any, certName string) (string, float64) {
-	var bestID string
-	var bestNum float64
-	for _, item := range arr {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		name := firstNonEmpty(strAny(m["CertName"]), strAny(m["certName"]), strAny(m["Name"]), strAny(m["name"]))
-		if name != certName {
-			continue
-		}
-		certType := firstNonEmpty(strAny(m["CertType"]), strAny(m["certType"]), strAny(m["Type"]), strAny(m["type"]))
-		if certType != "" && !strings.EqualFold(certType, "ucdn") {
-			continue
-		}
-		id := firstNonEmpty(
-			strAny(m["CertId"]),
-			strAny(m["CertID"]),
-			strAny(m["cert_id"]),
-			strAny(m["Id"]),
-			strAny(m["ID"]),
-			strAny(m["id"]),
-		)
-		if id == "" {
-			continue
-		}
-		num, _ := strconv.ParseFloat(id, 64)
-		if num > bestNum || bestID == "" {
-			bestID = id
-			bestNum = num
-		}
-	}
-	return bestID, bestNum
-}
-
-func updateUCloudCDNHTTPS(dns DNSRecord, domainID, certID, certName string) error {
-	base := map[string]string{
-		"DomainId": domainID,
-		"CertName": certName,
-		"CertId":   certID,
-		"CertType": "ucdn",
-	}
-
-	build := func(action string, extra map[string]string) map[string]string {
-		params := map[string]string{"Action": action}
-		for k, v := range base {
-			params[k] = v
-		}
-		for k, v := range extra {
-			params[k] = v
-		}
-		return params
-	}
-
-	var attempts []map[string]string
-	switch ucloudAreaCode(dns.Scope) {
-	case "cn":
-		attempts = append(attempts, build("UpdateUcdnDomainHttpsConfigV2", map[string]string{
-			"HttpsStatusCn": "enable",
-		}))
-	case "abroad":
-		attempts = append(attempts, build("UpdateUcdnDomainHttpsConfigV2", map[string]string{
-			"HttpsStatusAbroad": "enable",
-		}))
-	default:
-		attempts = append(attempts,
-			build("UpdateUcdnDomainHttpsConfigV2", map[string]string{
-				"HttpsStatusCn":     "enable",
-				"HttpsStatusAbroad": "enable",
-			}),
-			build("UpdateUcdnDomainHttpsConfigV2", map[string]string{
-				"HttpsStatusCn": "enable",
-			}),
-		)
-	}
-	attempts = append(attempts, build("UpdateUcdnDomainHttpsConfig", map[string]string{
-		"HttpsStatus": "enable",
-	}))
-
-	var errs []string
-	for _, params := range attempts {
-		if _, err := uCall(dns.Key, dns.Secret, dns.ProjectID, dns.Region, params); err == nil {
-			return nil
-		} else {
-			errs = append(errs, err.Error())
-		}
-	}
-
-	return fmt.Errorf("UCloud CDN HTTPS config failed: %s", strings.Join(errs, "; "))
-}
-
+// PostUCloudCDNAndDNS connects a domain already configured in the UCloud console.
+// The public UCDN API catalog does not document creation or origin changes.
 func PostUCloudCDNAndDNS(dns DNSRecord) error {
 	dns.Domain = normalizeUCloudDomain(dns.Domain)
 	dns.RootDomain = normalizeUCloudDomain(dns.RootDomain)
-	if dns.ProjectID == "" {
-		projectID, e := getUCloudProjectID(dns.Key, dns.Secret)
-		if e == nil {
-			dns.ProjectID = projectID
-		}
+	if dns.RootDomain == "" || (dns.Domain != dns.RootDomain && !strings.HasSuffix(dns.Domain, "."+dns.RootDomain)) {
+		return fmt.Errorf("UCloud CDN domain %s is outside DNS zone %s", dns.Domain, dns.RootDomain)
 	}
-	cname, err := upsertUCloudCDNDomain(dns.Key, dns.Secret, dns.Domain, dns.OriginDomain, dns.ProjectID, dns.Region, dns.Scope, int(dns.Port), dns.IsDomain)
+	domain, err := getUCloudCDNDomain(dns.Key, dns.Secret, dns.Domain, dns.ProjectID, dns.Region)
 	if err != nil {
 		return err
 	}
-
+	if !domain.Exists {
+		return fmt.Errorf("UCloud CDN domain %s not found; configure the domain and origin in the UCloud console first", dns.Domain)
+	}
+	if domain.CNAME == "" {
+		return fmt.Errorf("UCloud CDN CNAME is empty for %s; wait for deployment in the UCloud console", dns.Domain)
+	}
 	dns.RecordType = "CNAME"
 	dns.RR = ucloudRRForDomain(dns.RootDomain, dns.Domain, dns.SubDomain)
-	dns.Content = cname
+	dns.Content = domain.CNAME
 	dns.TTL = 600
 	_, err = DnsUpsertRecord(dns)
-	if err != nil {
-		fmt.Println("Failed to upsert record:", err)
-		return err
-	}
-	return nil
+	return err
 }
-
 func ucloudAreaCode(scope int) string {
 	if scope == 2 {
 		return "cn"
@@ -885,13 +579,4 @@ func strAny(v any) string {
 		return ""
 	}
 	return strings.TrimSpace(fmt.Sprint(v))
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
-		}
-	}
-	return ""
 }

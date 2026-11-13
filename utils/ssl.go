@@ -46,6 +46,10 @@ func (u *MyUser) GetPrivateKey() crypto.PrivateKey {
 }
 
 func newDNSProvider(t, key, secret string) (challenge.Provider, error) {
+	return newDNSProviderWithProject(t, key, secret, "", "")
+}
+
+func newDNSProviderWithProject(t, key, secret, projectID, region string) (challenge.Provider, error) {
 	switch t {
 	case "ali":
 		cfg := alidns.NewDefaultConfig()
@@ -68,9 +72,15 @@ func newDNSProvider(t, key, secret string) (challenge.Provider, error) {
 		cfg.SecretAccessKey = secret
 		return baiducloud.NewDNSProviderConfig(cfg)
 	case "ucloud":
+		resolvedProjectID, err := resolveUCloudProjectID(key, secret, projectID)
+		if err != nil {
+			return nil, err
+		}
 		cfg := ucloud.NewDefaultConfig()
 		cfg.PublicKey = key
 		cfg.PrivateKey = secret
+		cfg.ProjectID = resolvedProjectID
+		cfg.Region = region
 		return ucloud.NewDNSProviderConfig(cfg)
 	case "cloudflare":
 		cfg := cloudflare.NewDefaultConfig()
@@ -90,6 +100,14 @@ func newDNSProvider(t, key, secret string) (challenge.Provider, error) {
 	return nil, fmt.Errorf("unsupported provider")
 }
 func GetCertificate(t, domain, email, id, secret string) (*certificate.Resource, error) {
+	return getCertificateWithProject(t, domain, email, id, secret, "", "")
+}
+
+func getCertificateWithProject(t, domain, email, id, secret, projectID, region string) (*certificate.Resource, error) {
+	provider, err := newDNSProviderWithProject(t, id, secret, projectID, region)
+	if err != nil {
+		return nil, err
+	}
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -104,11 +122,6 @@ func GetCertificate(t, domain, email, id, secret string) (*certificate.Resource,
 	config.Certificate.KeyType = certcrypto.RSA2048
 
 	client, err := lego.NewClient(config)
-	if err != nil {
-		return nil, err
-	}
-
-	provider, err := newDNSProvider(t, id, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +169,7 @@ func GetCertExpireTime(certPEM []byte) (time.Time, error) {
 }
 func UploadCDNCert(dns DNSRecord, expireTime time.Time, certificate, privateKey string) (time.Time, string, string, error) {
 	if expireTime.IsZero() || certificate == "" || privateKey == "" {
-		cert, err := GetCertificate(dns.T, dns.Domain, dns.ParentEmail, dns.ParentKey, dns.ParentSecret)
+		cert, err := getCertificateWithProject(dns.T, dns.Domain, dns.ParentEmail, dns.ParentKey, dns.ParentSecret, dns.ParentProjectID, dns.ParentRegion)
 		if err != nil {
 			if strings.Contains(err.Error(), "already issued for this exact set of identifiers in the last") {
 				return time.Time{}, "", "", nil

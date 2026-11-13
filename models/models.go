@@ -90,6 +90,8 @@ type ServerHost struct {
 	NewSslAt        time.Time `json:"new_ssl_at"`
 }
 type ServerSupplierApi struct {
+	ProjectID       string `json:"project_id"`
+	Region          string `json:"region"`
 	ID              int    `json:"id"`
 	Key             string `json:"key"`
 	Secret          string `json:"secret"`

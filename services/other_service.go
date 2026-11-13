@@ -134,22 +134,26 @@ func (s *service) UploadCDNDomainCert() error {
 			}
 		}
 		dns = utils.DNSRecord{
-			T:            parentSupplier.Supplier,
-			Tc:           supplier.Supplier,
-			ParentKey:    parentSupplier.Key,
-			ParentSecret: parentSupplier.Secret,
-			Key:          supplier.Key,
-			Secret:       supplier.Secret,
-			Domain:       supplier.Domain,
-			RootDomain:   rootDomain,
-			SubDomain:    strings.Replace(supplier.Domain, "."+rootDomain, "", 1),
-			TTL:          600,
-			OriginDomain: originDomain,
-			Scope:        supplier.Scope,
-			Port:         443,
-			IsDomain:     utils.IsDomain(originDomain),
-			ParentEmail:  email,
-			NowTime:      now,
+			ProjectID:       supplier.ProjectID,
+			Region:          supplier.Region,
+			ParentProjectID: parentSupplier.ProjectID,
+			ParentRegion:    parentSupplier.Region,
+			T:               parentSupplier.Supplier,
+			Tc:              supplier.Supplier,
+			ParentKey:       parentSupplier.Key,
+			ParentSecret:    parentSupplier.Secret,
+			Key:             supplier.Key,
+			Secret:          supplier.Secret,
+			Domain:          supplier.Domain,
+			RootDomain:      rootDomain,
+			SubDomain:       strings.Replace(supplier.Domain, "."+rootDomain, "", 1),
+			TTL:             600,
+			OriginDomain:    originDomain,
+			Scope:           supplier.Scope,
+			Port:            443,
+			IsDomain:        utils.IsDomain(originDomain),
+			ParentEmail:     email,
+			NowTime:         now,
 		}
 
 		if utils.IsEmail(parentSupplier.SupplierAccount) {
@@ -221,22 +225,26 @@ func (s *service) PostServerDomain(hosts models.ServerHost) error {
 	}
 	now := time.Now()
 	dns := utils.DNSRecord{
-		T:            parentSupplier.Supplier,
-		Tc:           supplier.Supplier,
-		ParentKey:    parentSupplier.Key,
-		ParentSecret: parentSupplier.Secret,
-		Key:          supplier.Key,
-		Secret:       supplier.Secret,
-		Domain:       hosts.Domain,
-		RootDomain:   rootDomain,
-		SubDomain:    strings.Replace(hosts.Domain, "."+rootDomain, "", 1),
-		TTL:          600,
-		OriginDomain: originDomain,
-		Scope:        hosts.Scope,
-		Port:         443,
-		IsDomain:     utils.IsDomain(originDomain),
-		ParentEmail:  email,
-		NowTime:      now,
+		ProjectID:       supplier.ProjectID,
+		Region:          supplier.Region,
+		ParentProjectID: parentSupplier.ProjectID,
+		ParentRegion:    parentSupplier.Region,
+		T:               parentSupplier.Supplier,
+		Tc:              supplier.Supplier,
+		ParentKey:       parentSupplier.Key,
+		ParentSecret:    parentSupplier.Secret,
+		Key:             supplier.Key,
+		Secret:          supplier.Secret,
+		Domain:          hosts.Domain,
+		RootDomain:      rootDomain,
+		SubDomain:       strings.Replace(hosts.Domain, "."+rootDomain, "", 1),
+		TTL:             600,
+		OriginDomain:    originDomain,
+		Scope:           hosts.Scope,
+		Port:            443,
+		IsDomain:        utils.IsDomain(originDomain),
+		ParentEmail:     email,
+		NowTime:         now,
 	}
 	isSsl := true
 	var retErr error
@@ -263,11 +271,9 @@ func (s *service) PostServerDomain(hosts models.ServerHost) error {
 		case "baidu":
 			return fmt.Errorf("百度云DNS不支持API添加TXT记录，无法验证CDN域名所有者")
 		case "ucloud":
-			// err := utils.PostUCloudCDNAndDNS(dns)
-			// if err != nil {
-			// 	return fmt.Errorf("UCloud CDN 源站创建更新失败:%s", err)
-			// }
-			return fmt.Errorf("ucloudDNS不支持API添加TXT记录，无法验证CDN域名所有者")
+			if err := utils.PostUCloudCDNAndDNS(dns); err != nil {
+				return fmt.Errorf("UCloud CDN 域名接入失败: %w", err)
+			}
 		case "cloudflare":
 			if strings.Contains(dns.SubDomain, ".") {
 				return fmt.Errorf("cloudflare 域名代理不支持添加二级以上的域名，请使用二级域名")

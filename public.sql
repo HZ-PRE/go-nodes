@@ -208,6 +208,8 @@ CACHE 1
 ),
   "key" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "secret" varchar(100) COLLATE "pg_catalog"."default",
+  "project_id" varchar(100) NOT NULL DEFAULT '',
+  "region" varchar(100) NOT NULL DEFAULT '',
   "note" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "supplier_account" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "supplier" varchar(40) COLLATE "pg_catalog"."default" NOT NULL,

@@ -21,6 +21,8 @@ type ServerNodeVo struct {
 	OnLinkSum         int64  `json:"on_link_sum"`
 }
 type ServerHostVo struct {
+	ProjectID         string `json:"project_id"`
+	Region            string `json:"region"`
 	models.ServerHost `gorm:"embedded"`
 	Key               string `json:"key"`
 	Secret            string `json:"secret"`

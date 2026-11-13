@@ -66,7 +66,7 @@ func (r *repository) GetServerHostByApp(app string) ([]models.ServerHost, error)
 func (r *repository) GetServerHostBySslAt(day int) ([]vo.ServerHostVo, error) {
 	var rows []vo.ServerHostVo
 	db := database.DB.Table("server_hosts h").
-		Select("h.id, h.scope, h.domain, h.parent_id, h.origin_domain,h.certificate,h.private_key,h.new_ssl_at, s.key, s.secret, s.supplier_account, s.supplier").
+		Select("h.id, h.scope, h.domain, h.parent_id, h.origin_domain,h.certificate,h.private_key,h.new_ssl_at, s.key, s.secret, s.supplier_account, s.supplier, s.project_id, s.region").
 		Joins("INNER JOIN server_supplier_apis s ON h.supplier_id = s.id").
 		Where("h.ssl_at < NOW() + INTERVAL '1 day' * ?", day).
 		Where("h.ssl_at > NOW() - INTERVAL '6 day'").
@@ -77,7 +77,7 @@ func (r *repository) GetServerHostBySslAt(day int) ([]vo.ServerHostVo, error) {
 }
 func (r *repository) GetServerHostByParentId(parentIds []int) ([]vo.ServerHostVo, error) {
 	rows := make([]vo.ServerHostVo, 0)
-	query := "SELECT h.id,h.scope,h.domain,h.parent_id,h.origin_domain,s.key,s.secret,s.supplier_account,s.supplier FROM server_hosts as h INNER JOIN server_supplier_apis as s on h.supplier_id=s.id WHERE h.id IN ?"
+	query := "SELECT h.id,h.scope,h.domain,h.parent_id,h.origin_domain,s.key,s.secret,s.supplier_account,s.supplier,s.project_id,s.region FROM server_hosts as h INNER JOIN server_supplier_apis as s on h.supplier_id=s.id WHERE h.id IN ?"
 	err := database.DB.Raw(query, parentIds).Scan(&rows).Error
 	return rows, err
 }
