@@ -165,7 +165,7 @@ func (s *service) UploadCDNDomainCert() error {
 			if !time.IsZero() {
 				s.repo.PutServerHostById(supplier.ID, supplier.SslAt, time, certificate, privateKey)
 			}
-			if cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {
+			if "hyl" != supplier.App && cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {
 				msg := fmt.Sprintf("%s 上传证书失败:%s", supplier.Domain, err)
 				if err := utils.SendTelegramMessage(cfg.Telegram.BotToken, cfg.Telegram.ChatID, msg); err != nil {
 					log.Printf("Domain %s failed to send Telegram message: %v", supplier.Domain, err)

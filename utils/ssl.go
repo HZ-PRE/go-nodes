@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -85,6 +86,7 @@ func newDNSProviderWithProject(t, key, secret, projectID, region string) (challe
 	case "cloudflare":
 		cfg := cloudflare.NewDefaultConfig()
 		cfg.AuthToken = key
+		cfg.PropagationTimeout = 6 * time.Minute
 		return cloudflare.NewDNSProviderConfig(cfg)
 	case "namesilo":
 		cfg := namesilo.NewDefaultConfig()
@@ -126,11 +128,22 @@ func getCertificateWithProject(t, domain, email, id, secret, projectID, region s
 		return nil, err
 	}
 
+	// 使用当前网络已验证可达的解析器，避免不可达的备用 DNS 阻塞预检查。
+	nameservers := []string{"8.8.8.8:53"}
+	log.Printf("[%s] DNS-01 precheck mode=recursive-rd-v1 nameservers=%s", domain, strings.Join(nameservers, ","))
+	// 当前 lego 的 RecursiveNSsPropagationRequirement 使用 RD=0 查询。
+	// 显式发起递归查询，要求每个解析器均返回本次挑战的 TXT，不能仅检查缓存。
 	err = client.Challenge.SetDNS01Provider(
 		provider,
 		dns01.AddDNSTimeout(60*time.Second),
-		dns01.DisableAuthoritativeNssPropagationRequirement(), // 跳过严格的传播检查
-		// dns01.AddRecursiveNameservers(dns01.ParseNameservers([]string{"127.0.0.1:53"})),
+		dns01.AddRecursiveNameservers(nameservers),
+		dns01.WrapPreCheck(func(domain, fqdn, value string, _ dns01.PreCheckFunc) (bool, error) {
+			err := checkRecursiveTXT(fqdn, value, nameservers, 10*time.Second)
+			if err != nil {
+				log.Printf("[%s] DNS-01 recursive precheck failed: %v", domain, err)
+			}
+			return err == nil, err
+		}),
 	)
 	if err != nil {
 		return nil, err

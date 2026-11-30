@@ -49,12 +49,13 @@ type TaskConfig struct {
 }
 
 type Config struct {
-	Server   ServerConfig   `mapstructure:"server"`
-	Log      LogConfig      `mapstructure:"log"`
-	DB       DBConfig       `mapstructure:"database"`
-	Telegram TelegramConfig `mapstructure:"telegram"`
-	Task     TaskConfig     `mapstructure:"task"`
-	Node     NodeConfig     `mapstructure:"node"`
+	ServerDns string         `mapstructure:"server-dns"`
+	Server    ServerConfig   `mapstructure:"server"`
+	Log       LogConfig      `mapstructure:"log"`
+	DB        DBConfig       `mapstructure:"database"`
+	Telegram  TelegramConfig `mapstructure:"telegram"`
+	Task      TaskConfig     `mapstructure:"task"`
+	Node      NodeConfig     `mapstructure:"node"`
 }
 
 var AppConfig *Config

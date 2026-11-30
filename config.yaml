@@ -1,3 +1,4 @@
+server-dns: 8.8.8.8:53
 server:
   active: dev
   node-id: 1 #初始化雪花算法节点（nodeID 0~1023，每个服务唯一）
