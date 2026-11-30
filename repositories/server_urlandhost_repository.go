@@ -68,8 +68,9 @@ func (r *repository) GetServerHostBySslAt(day int) ([]vo.ServerHostVo, error) {
 	db := database.DB.Table("server_hosts h").
 		Select("h.id, h.scope, h.domain, h.parent_id, h.origin_domain,h.certificate,h.private_key,h.new_ssl_at, s.key, s.secret, s.supplier_account, s.supplier, s.project_id, s.region").
 		Joins("INNER JOIN server_supplier_apis s ON h.supplier_id = s.id").
+		Where("h.status != 2").
 		Where("h.ssl_at < NOW() + INTERVAL '1 day' * ?", day).
-		Where("h.ssl_at > NOW() - INTERVAL '6 day'").
+		Where("h.ssl_at > NOW() - INTERVAL '20 day'").
 		Where("h.parent_id > 0 AND h.is_self = 1").
 		Where("h.scope = 0 OR (h.scope > 0 AND h.beian = 1)")
 	err := db.Scan(&rows).Error

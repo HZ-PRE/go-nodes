@@ -59,7 +59,7 @@ func (t *ServerTask) Start() {
 		t.svc.TaskDay()
 		log.Println("[task] daily cache cleared")
 	})))
-	// 每6小时升级证书
+	// 每6小时升级证书 0 1 */6 * * *
 	_, _ = t.cron.AddJob("0 1 */6 * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
 		if err := t.svc.UploadCDNDomainCert(); err != nil {
 			log.Printf("[task] daily Certificates upgraded error: %v", err)
