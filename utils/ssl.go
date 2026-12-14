@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log"
+	"nodes/config"
 	"strings"
 	"time"
 
@@ -120,16 +121,16 @@ func getCertificateWithProject(t, domain, email, id, secret, projectID, region s
 		key:   privateKey,
 	}
 
-	config := lego.NewConfig(user)
-	config.Certificate.KeyType = certcrypto.RSA2048
+	con := lego.NewConfig(user)
+	con.Certificate.KeyType = certcrypto.RSA2048
 
-	client, err := lego.NewClient(config)
+	client, err := lego.NewClient(con)
 	if err != nil {
 		return nil, err
 	}
-
+	cfg := config.AppConfig
 	// 使用当前网络已验证可达的解析器，避免不可达的备用 DNS 阻塞预检查。
-	nameservers := []string{"8.8.8.8:53"}
+	nameservers := []string{cfg.ServerDns}
 	log.Printf("[%s] DNS-01 precheck mode=recursive-rd-v1 nameservers=%s", domain, strings.Join(nameservers, ","))
 	// 当前 lego 的 RecursiveNSsPropagationRequirement 使用 RD=0 查询。
 	// 显式发起递归查询，要求每个解析器均返回本次挑战的 TXT，不能仅检查缓存。
