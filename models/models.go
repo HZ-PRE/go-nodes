@@ -22,6 +22,7 @@ type Server struct {
 
 type ServerNode struct {
 	ID        string    `gorm:"primaryKey" json:"id"`
+	InDomain  string    `json:"in_domain"`
 	InIP      string    `json:"in_ip"`
 	InIPPwd   string    `json:"in_ip_pwd"`
 	InIPUser  string    `json:"in_ip_user"`

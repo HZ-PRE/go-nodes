@@ -55,6 +55,7 @@ type Repository interface {
 	ServerSupplierApiDel(id int) error
 	GetServerSupplierApiById(id int) (models.ServerSupplierApi, error)
 	GetServerSupplierApiByIdV1(id int) (models.ServerSupplierApi, error)
+	GetServerSupplierApiByIdV2(domain string) (models.ServerSupplierApi, error)
 	GetServerHostByParentId(parentIds []int) ([]vo.ServerHostVo, error)
 	GetServerHostBySslAt(day int) ([]vo.ServerHostVo, error)
 	PutServerHostById(id int, ssl_at, new_ssl_at time.Time, certificate, privateKey string) error

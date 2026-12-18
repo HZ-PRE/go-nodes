@@ -68,6 +68,7 @@ type Service interface {
 	ServerSupplierApiDel(id int) error
 	PostServerDomain(hosts models.ServerHost) error
 	UploadCDNDomainCert() error
+	PutServerDomainA(ip, domain string, proxied bool) error
 }
 
 type service struct {

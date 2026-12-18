@@ -118,6 +118,12 @@ func (r *repository) GetServerSupplierApiByIdV1(id int) (models.ServerSupplierAp
 	err := database.DB.Raw(query, id).Scan(&api).Error
 	return api, err
 }
+func (r *repository) GetServerSupplierApiByIdV2(domain string) (models.ServerSupplierApi, error) {
+	var api models.ServerSupplierApi
+	query := "SELECT * FROM server_supplier_apis WHERE id in (SELECT supplier_id FROM server_hosts WHERE parent_id=0 and domain=?)"
+	err := database.DB.Raw(query, domain).Scan(&api).Error
+	return api, err
+}
 func (r *repository) GetServerSupplierApiBySupplier(supplier string, cdn int) ([]models.ServerSupplierApi, error) {
 	rows := make([]models.ServerSupplierApi, 0)
 	query := "SELECT * FROM server_supplier_apis WHERE status=0 AND supplier = ? ORDER BY id ASC"

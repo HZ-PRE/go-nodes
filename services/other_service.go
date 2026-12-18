@@ -179,6 +179,37 @@ func (s *service) UploadCDNDomainCert() error {
 	}
 	return nil
 }
+func (s *service) PutServerDomainA(ip, domain string, proxied bool) error {
+	rootDomain := utils.GetRootDomain(domain)
+	if rootDomain == "" {
+		return fmt.Errorf("获取根域名失败")
+	}
+	supplier, err := s.repo.GetServerSupplierApiByIdV2(rootDomain)
+	if err != nil || supplier.ID == 0 {
+		return fmt.Errorf("父供应商不存在")
+	}
+	dns := utils.DNSRecord{
+		ProjectID:    supplier.ProjectID,
+		Region:       supplier.Region,
+		T:            supplier.Supplier,
+		ParentKey:    supplier.Key,
+		ParentSecret: supplier.Secret,
+		Domain:       domain,
+		RootDomain:   rootDomain,
+		SubDomain:    strings.Replace(domain, "."+rootDomain, "", 1),
+		TTL:          600,
+		OriginDomain: ip,
+		RecordType:   "A",
+		Proxied:      proxied,
+		Content:      ip,
+	}
+	dns.RR = dns.SubDomain
+	_, err = utils.DnsUpsertRecord(dns)
+	if err != nil {
+		return fmt.Errorf("域名创建更新失败:%s", err)
+	}
+	return nil
+}
 func (s *service) PostServerDomain(hosts models.ServerHost) error {
 	if 0 == hosts.SupplierId {
 		return fmt.Errorf("请选择供应商")

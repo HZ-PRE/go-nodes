@@ -30,6 +30,12 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 		node.CreatedAt = now
 	}
 	node.UpdatedAt = now
+	if node.InIP != "" && node.InDomain != "" {
+		err := s.PutServerDomainA(node.InIP, node.InDomain, false)
+		if err != nil {
+			return err
+		}
+	}
 	return s.repo.CreateServersNode(node)
 }
 
