@@ -138,10 +138,16 @@ func (r *repository) GetServerStatsInfo(ip string, start, end time.Time, flow ui
 	err := database.DB.Raw(query, args...).Scan(&rows).Error
 	return rows, err
 }
-
-func (r *repository) GetServers() ([]models.Server, error) {
-	rows := make([]models.Server, 0)
-	err := database.DB.Select("name, host, port,app").Where("name NOT LIKE ?", "%-加速").Find(&rows).Error
+func (r *repository) GetServersCountByApp(app string) (int, error) {
+	var count int
+	query := "SELECT COUNT(1) FROM servers WHERE app = ?"
+	err := database.DB.Raw(query, app).Scan(&count).Error
+	return count, err
+}
+func (r *repository) GetServers() ([]vo.ServerVo, error) {
+	rows := make([]vo.ServerVo, 0)
+	query := "SELECT s.name, s.host, s.port,s.app,n.in_ip,n.in_domain,n.in_domain_dns FROM servers s INNER JOIN server_nodes as n ON n.out_ip = s.out_host WHERE s.name NOT LIKE '%-加速'"
+	err := database.DB.Raw(query).Scan(&rows).Error
 	return rows, err
 }
 func (r *repository) GetServersByApp(app string) ([]models.Server, error) {

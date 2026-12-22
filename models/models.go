@@ -21,25 +21,26 @@ type Server struct {
 }
 
 type ServerNode struct {
-	ID        string    `gorm:"primaryKey" json:"id"`
-	InDomain  string    `json:"in_domain"`
-	InIP      string    `json:"in_ip"`
-	InIPPwd   string    `json:"in_ip_pwd"`
-	InIPUser  string    `json:"in_ip_user"`
-	OutIP     string    `json:"out_ip"`
-	OutIPUser string    `json:"out_ip_user"`
-	OutIPPwd  string    `json:"out_ip_pwd"`
-	Dw        int       `json:"dw"`
-	IsXray    int       `json:"is_xray"`
-	OutIPPort int       `json:"out_ip_port"`
-	InIPPort  int       `json:"in_ip_port"`
-	Note      string    `json:"note"`
-	ZzApp     string    `json:"zz_app"`
-	Device    string    `json:"device"`
-	City      string    `json:"city"`
-	IsUse     int       `json:"is_use"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          string    `gorm:"primaryKey" json:"id"`
+	InDomain    string    `json:"in_domain"`
+	InDomainDNS string    `json:"in_domain_dns"`
+	InIP        string    `json:"in_ip"`
+	InIPPwd     string    `json:"in_ip_pwd"`
+	InIPUser    string    `json:"in_ip_user"`
+	OutIP       string    `json:"out_ip"`
+	OutIPUser   string    `json:"out_ip_user"`
+	OutIPPwd    string    `json:"out_ip_pwd"`
+	Dw          int       `json:"dw"`
+	IsXray      int       `json:"is_xray"`
+	OutIPPort   int       `json:"out_ip_port"`
+	InIPPort    int       `json:"in_ip_port"`
+	Note        string    `json:"note"`
+	ZzApp       string    `json:"zz_app"`
+	Device      string    `json:"device"`
+	City        string    `json:"city"`
+	IsUse       int       `json:"is_use"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type ServerStat struct {

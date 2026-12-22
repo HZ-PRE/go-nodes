@@ -42,8 +42,8 @@ func (t *ServerTask) Start() {
 			log.Printf("[task] delete old data error: %v", err)
 		}
 	})))
-	// 每5分钟检查节点网络连通性
-	_, _ = t.cron.AddJob("0 */5 * * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
+	// 每4分钟检查节点网络连通性
+	_, _ = t.cron.AddJob("0 */4 * * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
 		if err := t.svc.NodeNelNet(); err != nil {
 			log.Printf("[task] node network check error: %v", err)
 		}
@@ -58,6 +58,11 @@ func (t *ServerTask) Start() {
 	_, _ = t.cron.AddJob("0 0 5 * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
 		t.svc.TaskDay()
 		log.Println("[task] daily cache cleared")
+	})))
+
+	// 每3分钟检查节点ip，并解析域名
+	_, _ = t.cron.AddJob("0 */3 * * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
+		t.svc.NodeTenet()
 	})))
 	// 每6小时升级证书 0 1 */6 * * *
 	_, _ = t.cron.AddJob("0 1 */6 * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {

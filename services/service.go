@@ -69,6 +69,7 @@ type Service interface {
 	PostServerDomain(hosts models.ServerHost) error
 	UploadCDNDomainCert() error
 	PutServerDomainA(ip, domain string, proxied bool) error
+	NodeTenet()
 }
 
 type service struct {

@@ -13,11 +13,14 @@ type Repository interface {
 	ServerDictsDel(id string) error
 	PostServerDicts(d models.ServerDict) error
 	CreateServersNode(node models.ServerNode) error
+	GetServersNodeByInDomain(id, inDomain string) error
 	CreateServers(servers []models.Server) error
 	CreateServerStat(stats []models.ServerStat) error
+	GetServersCountByApp(app string) (int, error)
 	CreateServerLog(item models.ServerLog) error
 	GetServerNodes() ([]vo.ServerNodeVo, error)
 	GetServerNodesV1() ([]vo.ServerNodeVo, error)
+	GetServerNodesV2() ([]models.ServerNode, error)
 	GetServerStatsByDay(ip string) ([]vo.DaoVo, error)
 	GetServerStatsByAppDay(app string) ([]vo.DaoVo, error)
 	GetServerStats(start, end time.Time, flow, t uint) ([]vo.DaoVo, error)
@@ -25,7 +28,7 @@ type Repository interface {
 	GetOnUserByTime(h int, app string) ([]vo.DaoVo, error)
 	GetAppOnUser(start, end time.Time, flow uint) ([]vo.DaoVo, error)
 	GetServerStatsInfo(ip string, start, end time.Time, flow uint) ([]vo.DaoVo, error)
-	GetServers() ([]models.Server, error)
+	GetServers() ([]vo.ServerVo, error)
 	GetServerLog(app string) ([]models.ServerLog, error)
 	ServerStatDeletes(before time.Time) error
 	ServerLogDeletes(before time.Time) error

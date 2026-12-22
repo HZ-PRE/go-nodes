@@ -129,22 +129,13 @@ func getCertificateWithProject(t, domain, email, id, secret, projectID, region s
 		return nil, err
 	}
 	cfg := config.AppConfig
-	// 使用当前网络已验证可达的解析器，避免不可达的备用 DNS 阻塞预检查。
 	nameservers := []string{cfg.ServerDns}
-	log.Printf("[%s] DNS-01 precheck mode=recursive-rd-v1 nameservers=%s", domain, strings.Join(nameservers, ","))
-	// 当前 lego 的 RecursiveNSsPropagationRequirement 使用 RD=0 查询。
-	// 显式发起递归查询，要求每个解析器均返回本次挑战的 TXT，不能仅检查缓存。
+	log.Printf("[%s] DNS-01 precheck resolver=%s provider=%s (authoritative check on DNS not found)", domain, cfg.ServerDns, t)
 	err = client.Challenge.SetDNS01Provider(
 		provider,
 		dns01.AddDNSTimeout(60*time.Second),
 		dns01.AddRecursiveNameservers(nameservers),
-		dns01.WrapPreCheck(func(domain, fqdn, value string, _ dns01.PreCheckFunc) (bool, error) {
-			err := checkRecursiveTXT(fqdn, value, nameservers, 10*time.Second)
-			if err != nil {
-				log.Printf("[%s] DNS-01 recursive precheck failed: %v", domain, err)
-			}
-			return err == nil, err
-		}),
+		dns01.WrapPreCheck(propagationPreCheck(nameservers)),
 	)
 	if err != nil {
 		return nil, err

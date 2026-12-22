@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -98,5 +99,26 @@ func TestRecursiveTXTRejectsMissingOrStaleRecord(t *testing.T) {
 func TestRecursiveTXTRejectsNoResolvers(t *testing.T) {
 	if err := checkRecursiveTXT("_acme-challenge.example.com.", "current-challenge", nil, time.Second); err == nil {
 		t.Fatal("empty resolver list must not pass")
+	}
+}
+
+func TestPropagationPreCheckRechecksNegativeAnswer(t *testing.T) {
+	resolver, _ := startChallengeDNS(t, dns.RcodeNameError)
+	check := propagationPreCheck([]string{resolver})
+	const fqdn, value = "_acme-challenge.example.com.", "current-challenge"
+	for _, published := range []bool{true, false} {
+		authErr := errors.New("TXT not yet published")
+		ok, err := check("example.com", fqdn, value, func(name, expected string) (bool, error) {
+			if name != fqdn || expected != value {
+				t.Fatalf("unexpected authoritative check: %q %q", name, expected)
+			}
+			if published {
+				return true, nil
+			}
+			return false, authErr
+		})
+		if ok != published || (published && err != nil) || (!published && !errors.Is(err, authErr)) {
+			t.Fatalf("published=%v: got (%v, %v)", published, ok, err)
+		}
 	}
 }

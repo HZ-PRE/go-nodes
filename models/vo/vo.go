@@ -12,7 +12,12 @@ type DaoVo struct {
 	OutIP     string    `json:"out_ip"`
 	InIP      string    `json:"in_ip"`
 }
-
+type ServerVo struct {
+	models.Server `gorm:"embedded"`
+	InDomain      string `json:"in_domain"`
+	InIP          string `json:"in_ip"`
+	InDomainDNS   string `json:"in_domain_dns"`
+}
 type ServerNodeVo struct {
 	models.ServerNode `gorm:"embedded"`
 	Names             string `json:"names"`

@@ -156,17 +156,17 @@ func SendTelegramMessage(botToken, chatID, message string) error {
 }
 
 var httpClient = &http.Client{
-	Timeout: 10 * time.Second,
+	Timeout: 5 * time.Second,
 	Transport: &http.Transport{
 		MaxIdleConns:          200,
 		MaxIdleConnsPerHost:   50,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
 		ForceAttemptHTTP2:     true,
 	},
 }
-var telegramHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var telegramHTTPClient = &http.Client{Timeout: 5 * time.Second}
 
 func YCIpNelNet(url string) (bool, error) {
 	req, err := http.NewRequest("GET", url, nil)

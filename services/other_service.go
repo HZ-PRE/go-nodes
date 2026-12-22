@@ -511,16 +511,17 @@ func YCIpBC(errIpArr map[string]string, isSend bool) bool {
 	tempErrIpMap := make(map[string]uint)
 	for _, r := range results {
 		shouldAppend := false
-
+		errIpMu.Lock()
 		if !r.success {
-			errIpMu.Lock()
 			errIpMap[r.ip]++
 			tempErrIpMap[r.ip] = errIpMap[r.ip]
-			if !isSend || errIpMap[r.ip] > 3 {
+			if isSend && errIpMap[r.ip] > 2 {
 				shouldAppend = true
 			}
-			errIpMu.Unlock()
+		} else {
+			delete(errIpMap, r.ip)
 		}
+		errIpMu.Unlock()
 
 		if shouldAppend {
 			if hasMsg {

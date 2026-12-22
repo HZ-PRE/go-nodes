@@ -2,9 +2,12 @@ package services
 
 import (
 	"fmt"
+	"log"
 	"strconv"
+	"strings"
 	"time"
 
+	"nodes/config"
 	"nodes/models"
 	"nodes/models/vo"
 	"nodes/utils"
@@ -30,8 +33,26 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 		node.CreatedAt = now
 	}
 	node.UpdatedAt = now
-	if node.InIP != "" && node.InDomain != "" {
-		err := s.PutServerDomainA(node.InIP, node.InDomain, false)
+	if node.InIP == "" || node.OutIP == "" {
+		return fmt.Errorf("in_ip and out_ip cannot be empty")
+	}
+	if node.InDomain != "" {
+		err := s.repo.GetServersNodeByInDomain(node.ID, node.InDomain)
+		if err != nil {
+			return err
+		}
+		node.InDomainDNS = node.InIP
+		if !utils.IsIP(node.InIP) {
+			if !strings.Contains(node.InIP, ",") {
+				return fmt.Errorf("入口ip格式错误,请使用英文逗号分隔多个ip")
+			}
+			ips := strings.Split(node.InIP, ",")
+			if len(ips) == 0 {
+				return err
+			}
+			node.InDomainDNS = ips[0]
+		}
+		err = s.PutServerDomainA(node.InDomainDNS, node.InDomain, false)
 		if err != nil {
 			return err
 		}
@@ -47,6 +68,13 @@ func (s *service) GetServerNodesV1() ([]vo.ServerNodeVo, error) {
 }
 func (s *service) CreateServers(servers []models.Server, app string) error {
 	now := time.Now()
+	if servers == nil || len(servers) == 0 {
+		count, err := s.repo.GetServersCountByApp(app)
+		if err == nil && count > 0 {
+			err = s.repo.ServerDeletes(now, app)
+		}
+		return nil
+	}
 	for i := range servers {
 		servers[i].NodeID = servers[i].ID
 		servers[i].ID = uint(utils.ParseBase36Fast2(fmt.Sprintf("%s%d", app, servers[i].ID)))
@@ -198,7 +226,6 @@ func (s *service) SelNodeNelNet(ip, prot string) (map[string]any, error) {
 	}
 	return map[string]any{"ip": ip, "prot": prot, "result": result}, err
 }
-
 func (s *service) NodeNelNet() error {
 	servers, err := s.repo.GetServers()
 	if err != nil {
@@ -215,13 +242,16 @@ func (s *service) NodeNelNet() error {
 		success bool
 	}
 
-	results := probeAll(servers, func(item models.Server) probeResult {
+	results := probeAll(servers, func(item vo.ServerVo) probeResult {
 		p := strconv.FormatUint(uint64(item.Port), 10)
 		if p == "0" {
 			p = "80"
 		}
 		r := probeResult{name: item.App + "_" + item.Name, ip: item.Host, port: p}
 		ip := item.Host
+		if item.Host == item.InDomain && "" != item.InDomainDNS {
+			ip = item.InDomainDNS
+		}
 		if !utils.IsIP(ip) {
 			ips, err := utils.GetIPv4(ip)
 			if err != nil || len(ips) == 0 {
@@ -250,4 +280,63 @@ func (s *service) NodeNelNet() error {
 		go YCIpBC(errIpArr, true)
 	}
 	return nil
+}
+
+func (s *service) NodeTenet() {
+	nodes, err := s.repo.GetServerNodesV2()
+	if err != nil {
+		return
+	}
+	if len(nodes) == 0 {
+		return
+	}
+	cfg := config.AppConfig
+	if cfg == nil || len(cfg.Node.URL) == 0 {
+		return
+	}
+	var msgBuilder strings.Builder
+l1:
+	for _, node := range nodes {
+		port := strconv.FormatUint(uint64(node.InIPPort), 10)
+		data, err := s.SelNodeNelNet(node.InDomainDNS, port)
+		if err == nil && data != nil && data["result"] == true {
+			continue l1
+		}
+		ips := strings.Split(node.InIP, ",")
+		if len(ips) <= 1 {
+			continue
+		}
+
+	l2:
+		for i := 0; i < len(ips); i++ {
+			if ips[i] == node.InDomainDNS {
+				continue l2
+			}
+			if utils.IsIP(ips[i]) {
+				data, err = s.SelNodeNelNet(ips[i], port)
+				if err == nil && data != nil && data["result"] == true {
+					err = s.PutServerDomainA(ips[i], node.InDomain, false)
+					if err == nil {
+						s.repo.UpdateServersNodeById(node.ID, models.ServerNode{ID: node.ID, InDomainDNS: ips[i]})
+					}
+					msgBuilder.WriteString(node.InDomain)
+					msgBuilder.WriteString(" (")
+					msgBuilder.WriteString(node.InDomainDNS)
+					msgBuilder.WriteString(")")
+					msgBuilder.WriteByte('\n')
+					continue l1
+				}
+			}
+		}
+	}
+	msg := msgBuilder.String()
+	if msg != "" {
+		if cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {
+			msg += "\n以上域名解析的IP故障，请及时处理"
+			if err := utils.SendTelegramMessage(cfg.Telegram.BotToken, cfg.Telegram.ChatID, msg); err != nil {
+				log.Printf("failed to send Telegram message: %v", err)
+			}
+		}
+		return
+	}
 }

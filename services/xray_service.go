@@ -412,7 +412,14 @@ func (s *service) XrayInitCore(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s:%d", sNodes.OutIP, sNodes.OutIPPort)
+	if sNodes.OutIP == "" {
+		return "", fmt.Errorf("节点IP不能为空")
+	}
+	OutIP := strings.TrimSpace(sNodes.OutIP)
+	if sNodes.OutIP == sNodes.InDomain {
+		OutIP = strings.TrimSpace(sNodes.InDomainDNS)
+	}
+	url := fmt.Sprintf("%s:%d", OutIP, sNodes.OutIPPort)
 	device, err := utils.GetLinuxToDevice(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa")
 	if err != nil {
 		return "", err
@@ -456,7 +463,14 @@ func (s *service) NodeExporterInit(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s:%d", sNodes.OutIP, sNodes.OutIPPort)
+	if sNodes.OutIP == "" {
+		return "", fmt.Errorf("节点IP不能为空")
+	}
+	OutIP := strings.TrimSpace(sNodes.OutIP)
+	if sNodes.OutIP == sNodes.InDomain {
+		OutIP = strings.TrimSpace(sNodes.InDomainDNS)
+	}
+	url := fmt.Sprintf("%s:%d", OutIP, sNodes.OutIPPort)
 	device, err := utils.GetLinuxToDevice(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa")
 	if err != nil {
 		return "", err
@@ -528,6 +542,9 @@ func (s *service) XrayCon(id string) (string, error) {
 		if n.Method == "" {
 			return "", fmt.Errorf("节点方法不能为空")
 		}
+		if sNodes[0].OutIP == "" {
+			return "", fmt.Errorf("节点IP不能为空")
+		}
 		nodeType := strings.ToLower(n.Method)
 		con, ok := dsMap[n.ZzApp]
 		if !ok {
@@ -562,7 +579,11 @@ func (s *service) XrayCon(id string) (string, error) {
 		}
 	}
 	content, err := buildConfig(nodes)
-	url := fmt.Sprintf("%s:%d", sNodes[0].OutIP, sNodes[0].OutIPPort)
+	OutIP := strings.TrimSpace(sNodes[0].OutIP)
+	if sNodes[0].OutIP == sNodes[0].InDomain {
+		OutIP = strings.TrimSpace(sNodes[0].InDomainDNS)
+	}
+	url := fmt.Sprintf("%s:%d", OutIP, sNodes[0].OutIPPort)
 	if err != nil {
 		fmt.Println("生成配置失败:", url, err)
 		return "", err
@@ -597,7 +618,14 @@ func (s *service) LinuxCMD(id, cmd string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s:%d", sNodes.OutIP, sNodes.OutIPPort)
+	if sNodes.OutIP == "" {
+		return "", fmt.Errorf("节点IP不能为空")
+	}
+	OutIP := strings.TrimSpace(sNodes.OutIP)
+	if sNodes.OutIP == sNodes.InDomain {
+		OutIP = strings.TrimSpace(sNodes.InDomainDNS)
+	}
+	url := fmt.Sprintf("%s:%d", OutIP, sNodes.OutIPPort)
 	out, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", cmd)
 	if err != nil {
 		return "", err
