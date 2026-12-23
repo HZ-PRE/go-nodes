@@ -19,7 +19,8 @@ func SetupRouter(task *middleware.ServerTask, ctl *controllers.ServerControllers
 	r.Use(config.CORSMiddleware())
 
 	api := r.Group("/api")
-	api.POST("/open/createServerLog/:app", ctl.CreateServerLog)
+	api.POST("/openv1/createServerLog/:app", ctl.CreateServerLog)
+	api.GET("/openv1/updateNodeUp/:ip/:newIp", ctl.UpdateNodeUp)
 	api.POST("/open/api/createServers/:app", ctl.CreateServers)
 	api.GET("/open/api/serverStats", ctl.GetServerStats)
 	api.POST("/open/api/serverStat", ctl.CreateServerStat)

@@ -165,7 +165,10 @@ CREATE TABLE "public"."server_nodes" (
   "zz_app" varchar(500) COLLATE "pg_catalog"."default",
   "is_xray" int2 NOT NULL DEFAULT 0,
   "device" varchar(50) COLLATE "pg_catalog"."default",
-  "is_use" int2 NOT NULL DEFAULT 0
+  "is_use" int2 NOT NULL DEFAULT 0,
+  "in_domain" varchar(255) COLLATE "pg_catalog"."default",
+  "in_domain_dns" varchar(255) COLLATE "pg_catalog"."default",
+  "in_ip_device" varchar(50) COLLATE "pg_catalog"."default",
 )
 ;
 COMMENT ON COLUMN "public"."server_nodes"."dw" IS '带宽';

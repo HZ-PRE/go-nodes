@@ -37,6 +37,7 @@ type ServerNode struct {
 	Note        string    `json:"note"`
 	ZzApp       string    `json:"zz_app"`
 	Device      string    `json:"device"`
+	InIPDevice  string    `json:"in_ip_device"`
 	City        string    `json:"city"`
 	IsUse       int       `json:"is_use"`
 	CreatedAt   time.Time `json:"created_at"`

@@ -33,7 +33,14 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 		node.CreatedAt = now
 	}
 	node.UpdatedAt = now
-	if node.InIP == "" || node.OutIP == "" {
+	node.InIP = strings.TrimSpace(node.InIP)
+	node.OutIP = strings.TrimSpace(node.OutIP)
+	node.InDomain = strings.TrimSpace(node.InDomain)
+	node.InIPPwd = strings.TrimSpace(node.InIPPwd)
+	node.InIPUser = strings.TrimSpace(node.InIPUser)
+	node.OutIPPwd = strings.TrimSpace(node.OutIPPwd)
+	node.OutIPUser = strings.TrimSpace(node.OutIPUser)
+	if node.InIP == "" || node.OutIP == "" || !utils.IsDigitsAfterStrip(node.InIP) {
 		return fmt.Errorf("in_ip and out_ip cannot be empty")
 	}
 	if node.InDomain != "" {
@@ -59,7 +66,26 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 	}
 	return s.repo.CreateServersNode(node)
 }
-
+func (s *service) SetServersNodeDns(oldIp, newIp string) error {
+	oldIp = strings.TrimSpace(oldIp)
+	newIp = strings.TrimSpace(newIp)
+	if oldIp == "" || newIp == "" || oldIp == newIp || !utils.IsIP(oldIp) || !utils.IsIP(newIp) {
+		return fmt.Errorf("in_ip and out_ip cannot be empty")
+	}
+	node, err := s.repo.GetServersNodeByInIp(oldIp)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	node.InIP = newIp
+	node.InDomainDNS = newIp
+	node.UpdatedAt = now
+	err = s.PutServerDomainA(node.InDomainDNS, node.InDomain, false)
+	if err != nil {
+		return err
+	}
+	return s.repo.UpdateServersNodeById(node.ID, node)
+}
 func (s *service) GetServerNodes() ([]vo.ServerNodeVo, error) {
 	return s.repo.GetServerNodes()
 }
@@ -215,14 +241,10 @@ func (s *service) SelNodeNelNet(ip, prot string) (map[string]any, error) {
 		}
 		host = ips[0]
 	}
-	result, err := utils.IpNelNet(host, prot)
-	if err != nil {
-		result = YCIpBC(map[string]string{fmt.Sprintf("%s:%s", host, prot): ""}, false)
-		if !result {
-			err = fmt.Errorf("probe failed for %s:%s", ip, prot)
-		} else {
-			err = nil
-		}
+	result := YCIpBC(map[string]string{fmt.Sprintf("%s:%s", host, prot): ""}, false)
+	err := fmt.Errorf("probe failed for %s:%s", ip, prot)
+	if result {
+		err = nil
 	}
 	return map[string]any{"ip": ip, "prot": prot, "result": result}, err
 }
@@ -298,36 +320,44 @@ func (s *service) NodeTenet() {
 l1:
 	for _, node := range nodes {
 		port := strconv.FormatUint(uint64(node.InIPPort), 10)
-		data, err := s.SelNodeNelNet(node.InDomainDNS, port)
-		if err == nil && data != nil && data["result"] == true {
+		data, _ := s.SelNodeNelNet(node.InDomainDNS, port)
+		if data != nil && data["result"] == true {
 			continue l1
 		}
 		ips := strings.Split(node.InIP, ",")
 		if len(ips) <= 1 {
 			continue
 		}
+		msgBuilder.WriteString(node.InDomain)
+		msgBuilder.WriteString(" (")
+		msgBuilder.WriteString(node.InDomainDNS)
+		msgBuilder.WriteString(")")
 
+		isJx := false
 	l2:
 		for i := 0; i < len(ips); i++ {
 			if ips[i] == node.InDomainDNS {
 				continue l2
 			}
 			if utils.IsIP(ips[i]) {
-				data, err = s.SelNodeNelNet(ips[i], port)
-				if err == nil && data != nil && data["result"] == true {
-					err = s.PutServerDomainA(ips[i], node.InDomain, false)
+				data, _ = s.SelNodeNelNet(ips[i], port)
+				if data != nil && data["result"] == true {
+					isJx = true
+					err := s.PutServerDomainA(ips[i], node.InDomain, false)
 					if err == nil {
 						s.repo.UpdateServersNodeById(node.ID, models.ServerNode{ID: node.ID, InDomainDNS: ips[i]})
+					} else {
+						msgBuilder.WriteString("域名解析失败：")
+						msgBuilder.WriteString(err.Error())
 					}
-					msgBuilder.WriteString(node.InDomain)
-					msgBuilder.WriteString(" (")
-					msgBuilder.WriteString(node.InDomainDNS)
-					msgBuilder.WriteString(")")
-					msgBuilder.WriteByte('\n')
-					continue l1
+					break l2
 				}
 			}
 		}
+		if !isJx {
+			msgBuilder.WriteString("无可用IP解析")
+		}
+		msgBuilder.WriteByte('\n')
 	}
 	msg := msgBuilder.String()
 	if msg != "" {

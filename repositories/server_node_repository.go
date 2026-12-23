@@ -27,6 +27,14 @@ func (r *repository) GetServersNodeByInDomain(id, inDomain string) error {
 	}
 	return nil
 }
+func (r *repository) GetServersNodeByInIp(inIp string) (models.ServerNode, error) {
+	var existing models.ServerNode
+	result := database.DB.Select("id", "in_domain", "in_domain_dns").Where("in_ip_device='ifconfig' and in_domain is not null and in_domain!='' and in_domain_dns = ? and updated_at>(now() - interval '1 months') AND in_ip = ?", inIp, inIp).First(&existing)
+	if result.RowsAffected != 1 {
+		return existing, fmt.Errorf("server ip already exists: %s", inIp)
+	}
+	return existing, nil
+}
 func (r *repository) UpdateServersNodeById(id string, node models.ServerNode) error {
 	return database.DB.Model(&models.ServerNode{}).Where("id = ?", id).Updates(node).Error
 }
@@ -60,7 +68,7 @@ func (r *repository) GetServerNodesV1() ([]vo.ServerNodeVo, error) {
 }
 func (r *repository) GetServerNodesV2() ([]models.ServerNode, error) {
 	rows := make([]models.ServerNode, 0)
-	query := "SELECT id,in_ip,in_domain,in_domain_dns FROM server_nodes WHERE in_ip like '%,%' and in_domain is not null and in_domain_dns is not null"
+	query := "SELECT id,in_ip,in_domain,in_domain_dns,in_ip_port FROM server_nodes WHERE in_ip like '%,%' and in_domain is not null and in_domain_dns is not null"
 	err := database.DB.Raw(query).Scan(&rows).Error
 	return rows, err
 }

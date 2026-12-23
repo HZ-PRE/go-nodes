@@ -26,6 +26,7 @@ import (
 )
 
 var base36Table [256]uint8
+var digitsRe = regexp.MustCompile(`^[0-9]+$`)
 
 func init() {
 	for i := byte('0'); i <= '9'; i++ {
@@ -51,6 +52,11 @@ func ParseBase36Fast2(s string) uint64 {
 func IsEmail(email string) bool {
 	_, err := mail.ParseAddress(email)
 	return err == nil
+}
+
+// 判断是否是数字字符串
+func IsAllDigits(s string) bool {
+	return digitsRe.MatchString(s)
 }
 
 var domainRegexp = regexp.MustCompile(
@@ -191,6 +197,17 @@ func YCIpNelNet(url string) (bool, error) {
 	}
 	return true, nil
 }
+func IsDigitsAfterStrip(s string) bool {
+	s = strings.ReplaceAll(s, ".", "")
+	s = strings.ReplaceAll(s, ",", "")
+	if s == "" {
+		return false
+	}
+	if !IsAllDigits(s) {
+		return false
+	}
+	return true
+}
 func IsIP(s string) bool {
 	return net.ParseIP(s) != nil
 }
@@ -216,6 +233,46 @@ func GetLinuxToDevice(host, user, password, keyPath string) (string, error) {
 		return "", err
 	}
 	out = strings.TrimSpace(out)
+	return out, nil
+}
+func GetLinuxToDeviceByIp(host, user, password, keyPath, ip string) (string, error) {
+	if ip == "" {
+		return "", fmt.Errorf("ip is empty")
+	}
+	ips := strings.Split(ip, ".")
+	if len(ips) != 4 {
+		return "", fmt.Errorf("ip is error")
+	}
+	cmd := `ip -o -4 addr show | awk '$4 ~ /^` + ips[0] + `\.` + ips[1] + `\.` + ips[2] + `\.` + ips[3] + `\// {print $2; exit}'`
+	out, err := SshRunCommand(host, user, password, keyPath, cmd)
+	if err != nil {
+		fmt.Printf("获取%s驱动号失败: %v\n", host, err)
+		return "", err
+	}
+	out = strings.TrimSpace(out)
+	if out == "" {
+		o, err := GetLinuxToOutIp(host, user, password, keyPath)
+		if err != nil {
+			fmt.Printf("获取%s驱动号失败: %v\n", host, err)
+			return "", err
+		}
+		if o == ip {
+			out = "ifconfig"
+		}
+	}
+	return out, nil
+}
+func GetLinuxToOutIp(host, user, password, keyPath string) (string, error) {
+	cmd := `curl -4 -s --max-time 5 ifconfig.me`
+	out, err := SshRunCommand(host, user, password, keyPath, cmd)
+	if err != nil {
+		fmt.Printf("获取%s驱动号失败: %v\n", host, err)
+		return "", err
+	}
+	out = strings.TrimSpace(out)
+	if out == "" {
+
+	}
 	return out, nil
 }
 

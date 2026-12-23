@@ -63,6 +63,7 @@ func (t *ServerTask) Start() {
 	// 每3分钟检查节点ip，并解析域名
 	_, _ = t.cron.AddJob("0 */3 * * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {
 		t.svc.NodeTenet()
+		log.Println("[task] NodeTenet completed")
 	})))
 	// 每6小时升级证书 0 1 */6 * * *
 	_, _ = t.cron.AddJob("0 1 */6 * * *", cron.NewChain(cron.SkipIfStillRunning(cron.PrintfLogger(log.Default()))).Then(cron.FuncJob(func() {

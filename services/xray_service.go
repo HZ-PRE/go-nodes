@@ -218,120 +218,8 @@ func buildConfig(nodeInputs []NodeInput) ([]byte, error) {
 	return yaml.Marshal(cfg)
 }
 
-const gostTpl = `
-{{- range . }}
-[program:{{ .Name }}]
-command=/gost/gost -L=tcp://:{{ .LocalPort }}/{{ .RemoteHost }}:{{ .RemotePort }} -L=udp://:{{ .LocalPort }}/{{ .RemoteHost }}:{{ .RemotePort }}
-autorestart=true
-directory=/gost/
-stderr_logfile=/dev/null
-stdout_logfile=/dev/null
-
-{{ end }}
-`
-const wgetCmd = `
-# 判断 wget 是否存在
-if command -v wget >/dev/null 2>&1; then
-    echo "wget 已安装: $(command -v wget)"
-else
-    echo "wget 未安装，开始安装..."
-
-    # Debian / Ubuntu
-    if command -v apt-get >/dev/null 2>&1; then
-        sudo apt-get update
-        sudo apt-get install -y wget
-
-    # CentOS / RHEL 7
-    elif command -v yum >/dev/null 2>&1; then
-        sudo yum install -y wget
-
-    # RHEL / CentOS / Fedora 新版
-    elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y wget
-
-    # Alpine
-    elif command -v apk >/dev/null 2>&1; then
-        sudo apk add wget
-
-    # Arch Linux
-    elif command -v pacman >/dev/null 2>&1; then
-        sudo pacman -Sy --noconfirm wget
-
-    else
-        echo "未识别的包管理器，请手动安装 wget"
-        exit 1
-    fi
-
-    # 再次检查
-    if command -v wget >/dev/null 2>&1; then
-        echo "wget 安装成功"
-    else
-        echo "wget 安装失败"
-        exit 1
-    fi
-fi
-`
-const supervisorCmd = `
-# 判断 supervisorctl 是否存在
-if command -v supervisorctl >/dev/null 2>&1; then
-    echo "supervisor 已安装"
-else
-    echo "supervisor 未安装，开始安装..."
-
-    # Debian / Ubuntu
-    if command -v apt-get >/dev/null 2>&1; then
-        apt-get update -y
-        apt-get install -y supervisor
-
-        systemctl enable supervisor 2>/dev/null || true
-        systemctl restart supervisor 2>/dev/null || true
-
-    # CentOS / RHEL 7
-    elif command -v yum >/dev/null 2>&1; then
-        yum install -y epel-release
-        yum install -y supervisor
-
-        systemctl enable supervisord 2>/dev/null || true
-        systemctl restart supervisord 2>/dev/null || true
-
-    # RHEL / Rocky / AlmaLinux / Fedora
-    elif command -v dnf >/dev/null 2>&1; then
-        dnf install -y supervisor
-
-        systemctl enable supervisord 2>/dev/null || true
-        systemctl restart supervisord 2>/dev/null || true
-
-    # Alpine
-    elif command -v apk >/dev/null 2>&1; then
-        apk add supervisor
-
-        rc-update add supervisord default 2>/dev/null || true
-        service supervisord restart 2>/dev/null || true
-
-    # Arch Linux
-    elif command -v pacman >/dev/null 2>&1; then
-        pacman -Sy --noconfirm supervisor
-
-        systemctl enable supervisord 2>/dev/null || true
-        systemctl restart supervisord 2>/dev/null || true
-
-    else
-        echo "未识别的包管理器，请手动安装 supervisor"
-        exit 1
-    fi
-
-    # 再次检查
-    if command -v supervisorctl >/dev/null 2>&1; then
-        echo "supervisor 安装成功"
-    else
-        echo "supervisor 安装失败"
-        exit 1
-    fi
-fi
-`
-
 func BuildGostConfig(nodes []GostNode) (string, error) {
-	tpl, err := template.New("gost").Parse(gostTpl)
+	tpl, err := template.New("gost").Parse(utils.GostTpl)
 	if err != nil {
 		return "", err
 	}
@@ -424,7 +312,12 @@ func (s *service) XrayInitCore(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	inIp := strings.TrimSpace(sNodes.InIP)
+	if !utils.IsIP(sNodes.InIP) {
+		inIp = strings.Split(inIp, ",")[0]
+	}
 	cmd := fmt.Sprintf(`
+%s
 nohup bash -c '
 # ===== 关闭防火墙（如果存在） =====
 if command -v systemctl >/dev/null 2>&1; then
@@ -445,14 +338,23 @@ bash ./script.sh
 ' > /tmp/XrayConInstall.log 2>&1 &
 
 echo "started"
-`, wgetCmd)
+`, func() string {
+		if "ifconfig" == sNodes.InIPDevice {
+			return utils.NodeUpCmd
+		}
+		return ""
+	}(), utils.WgetCmd)
 	out, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", cmd)
 	if err != nil {
 		fmt.Println("Xray核心安装失败:", url, err)
 		return "", err
 	}
 	fmt.Println("Xray核心安装成功:", out)
-	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device, IsXray: 1})
+	inIpDevice, err := utils.GetLinuxToDeviceByIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", inIp)
+	if err != nil {
+		return "", err
+	}
+	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device, InIPDevice: inIpDevice, IsXray: 1})
 	if err != nil {
 		return "", fmt.Errorf("Xray核心安装成功:%s,更新设备信息失败:%s", out, err)
 	}
@@ -475,7 +377,12 @@ func (s *service) NodeExporterInit(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	inIp := strings.TrimSpace(sNodes.InIP)
+	if !utils.IsIP(sNodes.InIP) {
+		inIp = strings.Split(inIp, ",")[0]
+	}
 	cmd := fmt.Sprintf(`
+%s
 nohup bash -c '
 # ===== 关闭防火墙（如果存在） =====
 if command -v systemctl >/dev/null 2>&1; then
@@ -504,13 +411,22 @@ supervisorctl start node_exporter 2>/dev/null || true
 wget -q -N --no-check-certificate -O /etc/supervisor/conf.d/pub.conf https://pub-eed78fedcfb6470ea94589a3771b4e0f.r2.dev/xray/supervisor-pub.conf && supervisorctl reload && supervisorctl update 2>/dev/null || true
 ' > /tmp/NodeExporterInstall.log 2>&1 &
 echo "started"
-`, wgetCmd, supervisorCmd)
+`, func() string {
+		if "ifconfig" == sNodes.InIPDevice {
+			return utils.NodeUpCmd
+		}
+		return ""
+	}(), utils.WgetCmd, utils.SupervisorCmd)
 	out, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", cmd)
 	if err != nil {
 		fmt.Println("节点监控安装失败:", url, err)
 		return "", err
 	}
-	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device})
+	inIpDevice, err := utils.GetLinuxToDeviceByIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", inIp)
+	if err != nil {
+		return "", err
+	}
+	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device, InIPDevice: inIpDevice})
 	if err != nil {
 		return "", fmt.Errorf("节点监控安装成功:%s,更新设备信息失败:%s", out, err)
 	}

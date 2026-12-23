@@ -515,7 +515,7 @@ func YCIpBC(errIpArr map[string]string, isSend bool) bool {
 		if !r.success {
 			errIpMap[r.ip]++
 			tempErrIpMap[r.ip] = errIpMap[r.ip]
-			if isSend && errIpMap[r.ip] > 2 {
+			if !isSend || errIpMap[r.ip] > 2 {
 				shouldAppend = true
 			}
 		} else {

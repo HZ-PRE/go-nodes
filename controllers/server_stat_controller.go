@@ -216,7 +216,10 @@ func (c *ServerControllers) SelNodeNelNet(ctx *gin.Context) {
 	data, err := c.svc.SelNodeNelNet(ctx.Param("ip"), ctx.Param("prot"))
 	c.respond(ctx, data, err)
 }
-
+func (c *ServerControllers) UpdateNodeUp(ctx *gin.Context) {
+	fmt.Println("UpdateNodeUp", ctx.Param("ip"), " to ", ctx.Param("newIp"))
+	c.svc.SetServersNodeDns(ctx.Param("ip"), ctx.Param("newIp"))
+}
 func (c *ServerControllers) CreateServerLog(ctx *gin.Context) {
 	var req models.ServerLog
 	if err := ctx.ShouldBindJSON(&req); err != nil {
