@@ -3,8 +3,10 @@ package services
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nodes/config"
@@ -316,58 +318,93 @@ func (s *service) NodeTenet() {
 	if cfg == nil || len(cfg.Node.URL) == 0 {
 		return
 	}
-	var msgBuilder strings.Builder
-l1:
-	for _, node := range nodes {
-		port := strconv.FormatUint(uint64(node.InIPPort), 10)
-		data, _ := s.SelNodeNelNet(node.InDomainDNS, port)
-		if data != nil && data["result"] == true {
-			continue l1
-		}
-		ips := strings.Split(node.InIP, ",")
-		if len(ips) <= 1 {
-			continue
-		}
-		msgBuilder.WriteString(node.InDomain)
-		msgBuilder.WriteString(" (")
-		msgBuilder.WriteString(node.InDomainDNS)
-		msgBuilder.WriteString(")")
+	results := make([]string, len(nodes))
 
-		isJx := false
-	l2:
-		for i := 0; i < len(ips); i++ {
-			if ips[i] == node.InDomainDNS {
-				continue l2
-			}
-			if utils.IsIP(ips[i]) {
-				data, _ = s.SelNodeNelNet(ips[i], port)
-				if data != nil && data["result"] == true {
-					isJx = true
-					err := s.PutServerDomainA(ips[i], node.InDomain, false)
-					if err == nil {
-						s.repo.UpdateServersNodeById(node.ID, models.ServerNode{ID: node.ID, InDomainDNS: ips[i]})
-					} else {
-						msgBuilder.WriteString("域名解析失败：")
-						msgBuilder.WriteString(err.Error())
-					}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 10) // 并发度 8，按需调整
+	domainArr := []string{}
+	for idx, node := range nodes {
+		domainArr = append(domainArr, node.InDomain)
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, node models.ServerNode) {
+			defer wg.Done()
+			defer func() { <-sem }()
 
-					domainMu.RLock()
-					delete(domainMap, node.InDomain)
-					domainMu.RUnlock()
-					break l2
-				}
+			var sb strings.Builder // 每个 goroutine 独占
+
+			port := strconv.FormatUint(uint64(node.InIPPort), 10)
+			// 1) 当前 DNS 能解析就直接跳过
+			if YCIpBC(map[string]string{
+				fmt.Sprintf("%s:%s", node.InDomainDNS, port): "",
+			}, false) {
+				results[idx] = ""
+				return
 			}
-		}
-		if !isJx {
+
+			ips := strings.Split(node.InIP, ",")
+			if len(ips) <= 1 {
+				results[idx] = ""
+				return
+			}
+
+			// 2) 计数 + 决定是否输出
+			isJxV1 := false
 			domainMu.Lock()
-			key := node.InDomain
-			domainMap[key]++
-			if domainMap[key]%10 == 1 { // 每10次发送一次
-				msgBuilder.WriteString("无可用IP解析")
+			domainMap[node.InDomain]++
+			if domainMap[node.InDomain]%3 == 1 {
+				sb.WriteString(node.InDomain)
+				sb.WriteString(" (")
+				sb.WriteString(node.InDomainDNS)
+				sb.WriteString(")")
+				isJxV1 = true
 			}
 			domainMu.Unlock()
-		}
-		msgBuilder.WriteByte('\n')
+
+			// 3) 遍历候选 IP
+			isJx := false
+			for _, ip := range ips {
+				if ip == node.InDomainDNS || !utils.IsIP(ip) {
+					continue
+				}
+				if !YCIpBC(map[string]string{
+					fmt.Sprintf("%s:%s", ip, port): "",
+				}, false) {
+					continue
+				}
+
+				isJx = true
+				err := s.PutServerDomainA(ip, node.InDomain, false)
+				if err == nil {
+					s.repo.UpdateServersNodeById(node.ID,
+						models.ServerNode{ID: node.ID, InDomainDNS: ip})
+				} else if isJxV1 {
+					sb.WriteString("域名解析失败：")
+					sb.WriteString(err.Error())
+				}
+
+				domainMu.Lock() // 修正：写操作用 Lock
+				delete(domainMap, node.InDomain)
+				domainMu.Unlock()
+				break
+			}
+
+			if !isJx && isJxV1 {
+				sb.WriteString("无可用IP解析")
+			}
+			if isJxV1 {
+				sb.WriteByte('\n')
+			}
+			results[idx] = sb.String()
+		}(idx, node)
+	}
+
+	wg.Wait()
+
+	// 按原顺序合并
+	var msgBuilder strings.Builder
+	for _, r := range results {
+		msgBuilder.WriteString(r)
 	}
 	msg := msgBuilder.String()
 	if msg != "" {
@@ -376,6 +413,14 @@ l1:
 			if err := utils.SendTelegramMessage(cfg.Telegram.BotToken, cfg.Telegram.ChatID, msg); err != nil {
 				log.Printf("failed to send Telegram message: %v", err)
 			}
+		}
+		for k := range domainMap {
+			if slices.Contains(domainArr, k) {
+				continue
+			}
+			domainMu.Lock()
+			delete(domainMap, k)
+			domainMu.Unlock()
 		}
 		return
 	}

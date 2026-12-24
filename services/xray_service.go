@@ -19,6 +19,7 @@ type Config struct {
 		AccessPath string `yaml:"AccessPath"`
 		ErrorPath  string `yaml:"ErrorPath"`
 	} `yaml:"Log"`
+	// LogUploadURL       string `yaml:"LogUploadURL"`
 	DnsConfigPath      string `yaml:"DnsConfigPath"`
 	RouteConfigPath    string `yaml:"RouteConfigPath"`
 	InboundConfigPath  string `yaml:"InboundConfigPath"`
