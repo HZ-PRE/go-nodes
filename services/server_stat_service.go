@@ -271,18 +271,20 @@ func (s *service) NodeNelNet() error {
 		if p == "0" {
 			p = "80"
 		}
-		r := probeResult{name: item.App + "_" + item.Name, ip: item.Host, port: p}
 		ip := item.Host
 		if item.Host == item.InDomain && "" != item.InDomainDNS {
 			ip = item.InDomainDNS
 		}
+		r := probeResult{name: item.App + "_" + item.Name, port: p}
 		if !utils.IsIP(ip) {
 			ips, err := utils.GetIPv4(ip)
 			if err != nil || len(ips) == 0 {
+				r.success = true
 				return r
 			}
 			ip = ips[0]
 		}
+		r.ip = ip
 		if item.OutIP == item.InDomain || strings.Contains(","+item.InIP+",", ","+item.OutIP+",") {
 			r.success = false
 		} else {
