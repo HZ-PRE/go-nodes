@@ -317,7 +317,6 @@ func (s *service) XrayInitCore(id string) (string, error) {
 		inIp = strings.Split(inIp, ",")[0]
 	}
 	cmd := fmt.Sprintf(`
-%s
 nohup bash -c '
 # ===== 关闭防火墙（如果存在） =====
 if command -v systemctl >/dev/null 2>&1; then
@@ -338,22 +337,24 @@ bash ./script.sh
 ' > /tmp/XrayConInstall.log 2>&1 &
 
 echo "started"
-`, func() string {
-		if "ifconfig" == sNodes.InIPDevice {
-			return utils.NodeUpCmd
-		}
-		return ""
-	}(), utils.WgetCmd)
+`, utils.WgetCmd)
 	out, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", cmd)
 	if err != nil {
 		fmt.Println("Xray核心安装失败:", url, err)
 		return "", err
 	}
 	fmt.Println("Xray核心安装成功:", out)
-	inIpDevice, err := utils.GetLinuxToDeviceByIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", inIp)
-	if err != nil {
-		return "", err
+	inIpV1, err := utils.GetLinuxToOutIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa")
+	inIpDevice := ""
+	if err == nil && inIp == inIpV1 {
+		inIpDevice = "ifconfig"
+		_, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", utils.NodeUpCmd)
+		if err != nil {
+			fmt.Println("入口驱动配【ifconfig】置失败:", url, err)
+			return "", err
+		}
 	}
+
 	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device, InIPDevice: inIpDevice, IsXray: 1})
 	if err != nil {
 		return "", fmt.Errorf("Xray核心安装成功:%s,更新设备信息失败:%s", out, err)
@@ -382,7 +383,6 @@ func (s *service) NodeExporterInit(id string) (string, error) {
 		inIp = strings.Split(inIp, ",")[0]
 	}
 	cmd := fmt.Sprintf(`
-%s
 nohup bash -c '
 # ===== 关闭防火墙（如果存在） =====
 if command -v systemctl >/dev/null 2>&1; then
@@ -411,20 +411,21 @@ supervisorctl start node_exporter 2>/dev/null || true
 wget -q -N --no-check-certificate -O /etc/supervisor/conf.d/pub.conf https://pub-eed78fedcfb6470ea94589a3771b4e0f.r2.dev/xray/supervisor-pub.conf && supervisorctl reload && supervisorctl update 2>/dev/null || true
 ' > /tmp/NodeExporterInstall.log 2>&1 &
 echo "started"
-`, func() string {
-		if "ifconfig" == sNodes.InIPDevice {
-			return utils.NodeUpCmd
-		}
-		return ""
-	}(), utils.WgetCmd, utils.SupervisorCmd)
+`, utils.WgetCmd, utils.SupervisorCmd)
 	out, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", cmd)
 	if err != nil {
 		fmt.Println("节点监控安装失败:", url, err)
 		return "", err
 	}
-	inIpDevice, err := utils.GetLinuxToDeviceByIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", inIp)
-	if err != nil {
-		return "", err
+	inIpV1, err := utils.GetLinuxToOutIp(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa")
+	inIpDevice := ""
+	if err == nil && inIp == inIpV1 {
+		inIpDevice = "ifconfig"
+		_, err := utils.SshRunCommand(url, sNodes.OutIPUser, sNodes.OutIPPwd, "./conf/ssh_xrary_id_rsa", utils.NodeUpCmd)
+		if err != nil {
+			fmt.Println("入口驱动配【ifconfig】置失败:", url, err)
+			return "", err
+		}
 	}
 	err = s.repo.UpdateServersNodeById(id, models.ServerNode{Device: device, InIPDevice: inIpDevice})
 	if err != nil {

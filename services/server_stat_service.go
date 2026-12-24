@@ -33,7 +33,7 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 		node.CreatedAt = now
 	}
 	node.UpdatedAt = now
-	node.InIP = strings.TrimSpace(node.InIP)
+	node.InIP = strings.TrimSuffix(strings.TrimSpace(node.InIP), ",")
 	node.OutIP = strings.TrimSpace(node.OutIP)
 	node.InDomain = strings.TrimSpace(node.InDomain)
 	node.InIPPwd = strings.TrimSpace(node.InIPPwd)
@@ -43,7 +43,7 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 	if node.InIP == "" || node.OutIP == "" || !utils.IsDigitsAfterStrip(node.InIP) {
 		return fmt.Errorf("in_ip and out_ip cannot be empty")
 	}
-	if node.InDomain != "" {
+	if node.InDomain != "" && !strings.Contains(node.InIP+",", node.InDomainDNS) {
 		err := s.repo.GetServersNodeByInDomain(node.ID, node.InDomain)
 		if err != nil {
 			return err
@@ -350,12 +350,22 @@ l1:
 						msgBuilder.WriteString("域名解析失败：")
 						msgBuilder.WriteString(err.Error())
 					}
+
+					domainMu.RLock()
+					delete(domainMap, node.InDomain)
+					domainMu.RUnlock()
 					break l2
 				}
 			}
 		}
 		if !isJx {
-			msgBuilder.WriteString("无可用IP解析")
+			domainMu.Lock()
+			key := node.InDomain
+			domainMap[key]++
+			if domainMap[key]%10 == 1 { // 每10次发送一次
+				msgBuilder.WriteString("无可用IP解析")
+			}
+			domainMu.Unlock()
 		}
 		msgBuilder.WriteByte('\n')
 	}

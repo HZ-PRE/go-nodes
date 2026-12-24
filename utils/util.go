@@ -270,9 +270,6 @@ func GetLinuxToOutIp(host, user, password, keyPath string) (string, error) {
 		return "", err
 	}
 	out = strings.TrimSpace(out)
-	if out == "" {
-
-	}
 	return out, nil
 }
 

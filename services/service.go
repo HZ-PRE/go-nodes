@@ -12,7 +12,7 @@ import (
 var (
 	errUrlMap = make(map[string]uint)
 	errIpMap  = make(map[string]uint)
-	domainMap = make(map[string]any)
+	domainMap = make(map[string]uint)
 	tjMap     = make(map[string]any)
 	tjHMap    = make(map[string]any)
 	errIpMu   sync.RWMutex
