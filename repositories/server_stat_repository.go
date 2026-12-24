@@ -146,7 +146,7 @@ func (r *repository) GetServersCountByApp(app string) (int, error) {
 }
 func (r *repository) GetServers() ([]vo.ServerVo, error) {
 	rows := make([]vo.ServerVo, 0)
-	query := "SELECT s.name, s.host, s.port,s.app,n.in_ip,n.in_domain,n.in_domain_dns FROM servers s INNER JOIN server_nodes as n ON n.out_ip = s.out_host WHERE s.name NOT LIKE '%-加速'"
+	query := "SELECT s.name, s.host, s.port,s.app,n.in_ip,n.out_ip,n.in_domain,n.in_domain_dns FROM servers s INNER JOIN server_nodes as n ON n.out_ip = s.out_host WHERE s.name NOT LIKE '%-加速'"
 	err := database.DB.Raw(query).Scan(&rows).Error
 	return rows, err
 }

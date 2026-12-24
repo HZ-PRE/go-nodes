@@ -45,7 +45,7 @@ func (s *service) CreateServersNode(node models.ServerNode) error {
 	if node.InIP == "" || node.OutIP == "" || !utils.IsDigitsAfterStrip(node.InIP) {
 		return fmt.Errorf("in_ip and out_ip cannot be empty")
 	}
-	if node.InDomain != "" && !strings.Contains(node.InIP+",", node.InDomainDNS) {
+	if node.InDomain != "" && !strings.Contains(","+node.InIP+",", ","+node.InDomainDNS+",") {
 		err := s.repo.GetServersNodeByInDomain(node.ID, node.InDomain)
 		if err != nil {
 			return err
@@ -283,7 +283,11 @@ func (s *service) NodeNelNet() error {
 			}
 			ip = ips[0]
 		}
-		r.success, _ = utils.IpNelNet(ip, p)
+		if item.OutIP == item.InDomain || strings.Contains(","+item.InIP+",", ","+item.OutIP+",") {
+			r.success = false
+		} else {
+			r.success, _ = utils.IpNelNet(ip, p)
+		}
 		return r
 	})
 

@@ -16,6 +16,7 @@ type ServerVo struct {
 	models.Server `gorm:"embedded"`
 	InDomain      string `json:"in_domain"`
 	InIP          string `json:"in_ip"`
+	OutIP         string `json:"out_ip"`
 	InDomainDNS   string `json:"in_domain_dns"`
 }
 type ServerNodeVo struct {
